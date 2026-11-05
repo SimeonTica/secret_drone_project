@@ -1,0 +1,30 @@
+# DEIM-D-FINE-S on KIOS tiles, 32-epoch fine-tuning schedule (~32 h on an RTX 3050 Laptop).
+# Same data, augmentation, batch and LR as deim_dfine_s_kios.yml; only the schedule is shorter.
+#
+#   $env:USE_LIBUV="0"
+#   python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios_32e.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth
+#
+# Stages (DEIM rule: flat = 4 + stop / 2):
+#   epochs  0-3   no augmentation (head settles after the 80 -> 2 class swap)
+#   epochs  4-17  augmentation + MixUp, LR flat
+#   epochs 18-27  augmentation, LR cosine decay
+#   epochs 28-31  no augmentation, multi-scale off (adapt to clean 640 tiles)
+
+__include__: [
+  './deim_dfine_s_kios.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_kios_32e
+
+epoches: 32
+flat_epoch: 18
+no_aug_epoch: 4
+
+train_dataloader:
+  dataset:
+    transforms:
+      policy:
+        epoch: [4, 18, 28]
+  collate_fn:
+    mixup_epochs: [4, 18]
+    stop_epoch: 28
