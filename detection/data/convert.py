@@ -8,6 +8,10 @@ Datasets: WiSARD (visible + thermal), SARD (+ Corr), KIOS Small Object Aerial.
 
 `file_name` is relative to the raw-data root (`data/raw/`), e.g. `kios/Images/Test/x.jpg`,
 so splits that combine datasets need a single image folder.
+
+Usage:
+    python -m detection.data.convert kios            # data/raw/kios → data/coco/kios.json
+    python -m detection.data.convert kios --src data/raw/kios --out data/coco
 """
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
@@ -167,3 +171,29 @@ class ConvertKios(ConvertDataset):
         os.makedirs(out_json_dir, exist_ok=True)
         with open(os.path.join(out_json_dir, "kios.json"), "w", encoding="utf-8") as f:
             f.write(dataset_json)
+
+
+CONVERTERS: dict[str, type[ConvertDataset]] = {
+    "kios": ConvertKios,
+}
+
+
+def main() -> None:
+    import sys
+    sys.stdout.reconfigure(errors="replace")   # Windows console (cp1252) cannot print → × ≥
+    import argparse
+
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("dataset", choices=sorted(CONVERTERS))
+    p.add_argument("--src", help="raw dataset folder (default: data/raw/<dataset>)")
+    p.add_argument("--out", default="data/coco", help="folder for <dataset>.json")
+    args = p.parse_args()
+    src = args.src or os.path.join("data", "raw", args.dataset)
+    converter = CONVERTERS[args.dataset]()
+    converter.convert_to_coco(src, args.out)
+    print(f"{args.dataset}: {len(converter.images)} images, {len(converter.annotations)} boxes "
+          f"-> {os.path.join(args.out, args.dataset + '.json')}")
+
+
+if __name__ == "__main__":
+    main()

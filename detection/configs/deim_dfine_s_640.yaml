@@ -4,7 +4,7 @@
 name: deim_dfine_s_640
 model:
   type: dfine
-  deim_config: third_party/DEIM/configs/deim_dfine/deim_hgnetv2_s_coco.yml  # check exact name in the repo
+  deim_config: detection/configs/deim/deim_dfine_s_kios.yml  # DEIM training config (KIOS tiles)
   checkpoint: null            # COCO-pretrained weights to fine-tune from
   input_size: 640
 

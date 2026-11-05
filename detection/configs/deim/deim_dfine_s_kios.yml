@@ -1,0 +1,82 @@
+# DEIM-D-FINE-S fine-tuned on KIOS 640 tiles (milestone D0/D3).
+#
+# Run from the REPO ROOT (all paths below are relative to it):
+#   $env:USE_LIBUV="0"
+#   python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth
+# Smoke test (2 epochs):  add  -u epoches=2
+#
+# Data: built by detection/data/{convert,split,tile}.py (see README).
+# Everything not set here comes from DEIM's own S config (includes are relative to this file).
+
+__include__: [
+  '../../../third_party/DEIM/configs/deim_dfine/deim_hgnetv2_s_coco.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_kios
+
+# ---------------------------------------------------------------- dataset
+# Without the COCO remap, DEIM uses category_id directly as the class index.
+# Our only class is "person" with id 1 → index 1 → num_classes must be 2 (index 0 never occurs).
+num_classes: 2
+remap_mscoco_category: False
+
+# Backbone ImageNet weights cache (DEIM's default path is relative to third_party/DEIM).
+HGNetv2:
+  local_model_dir: third_party/RT-DETR-main/D-FINE/weight/hgnetv2/
+
+train_dataloader:
+  dataset:
+    img_folder: data/tiles
+    ann_file: data/tiles/train.json
+    # Small-object augmentation. Lists replace DEIM's list, so the full list is here.
+    #  - Mosaic removed: it resizes 4 tiles into one, halving every person (12 px → 6 px).
+    #    Our tiles already hold many people each, which is what Mosaic is for.
+    #  - RandomZoomOut limited to 1.5× (DEIM default up to 4× would shrink people to ~3 px).
+    #  - RandomIoUCrop kept: it zooms IN, which only enlarges people.
+    transforms:
+      ops:
+        - {type: RandomPhotometricDistort, p: 0.5}
+        - {type: RandomZoomOut, fill: 0, side_range: [1.0, 1.5]}
+        - {type: RandomIoUCrop, p: 0.8}
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: RandomHorizontalFlip}
+        - {type: Resize, size: [640, 640], }
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: ConvertPILImage, dtype: 'float32', scale: True}
+        - {type: ConvertBoxes, fmt: 'cxcywh', normalize: True}
+      policy:
+        epoch: [4, 36, 64]            # no-aug warm-up | aug (+mixup) | aug | no-aug finish
+        ops: ['Mosaic', 'RandomPhotometricDistort', 'RandomZoomOut', 'RandomIoUCrop']
+      mosaic_prob: 0.0
+  collate_fn:
+    mixup_epochs: [4, 36]
+    stop_epoch: 64                    # multi-scale training stops here
+  total_batch_size: 4                 # 4 GB GPU; DEIM's default (32) assumes 8 GPUs
+  num_workers: 4
+
+val_dataloader:
+  dataset:
+    img_folder: data/tiles
+    ann_file: data/tiles/val.json
+  total_batch_size: 8
+  num_workers: 4
+
+# ---------------------------------------------------------------- schedule
+# Fine-tuning from COCO: 72 epochs instead of 132 (rule from DEIM: flat = 4 + stop / 2).
+epoches: 72
+flat_epoch: 36
+no_aug_epoch: 8
+
+# LR scaled for batch 4 instead of 32 (≈ 1/sqrt(8) of DEIM's S values). Starting point, tune on val.
+optimizer:
+  type: AdamW
+  params:
+    -
+      params: '^(?=.*backbone)(?!.*bn).*$'
+      lr: 0.00007
+    -
+      params: '^(?=.*(?:norm|bn)).*$'
+      weight_decay: 0.
+  lr: 0.00014
+  betas: [0.9, 0.999]
+  weight_decay: 0.0001

@@ -199,6 +199,8 @@ def _print_summary(manifest: dict) -> None:
 
 
 def main() -> None:
+    import sys
+    sys.stdout.reconfigure(errors="replace")   # Windows console (cp1252) cannot print → × ≥
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("coco_jsons", nargs="+")
     p.add_argument("--out", default="data/splits")

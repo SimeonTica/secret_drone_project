@@ -156,6 +156,8 @@ def tile_coco_dataset(
 
 
 def main() -> None:
+    import sys
+    sys.stdout.reconfigure(errors="replace")   # Windows console (cp1252) cannot print → × ≥
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("coco_jsons", nargs="+", help="split files, e.g. data/splits/train.json data/splits/val.json")
     p.add_argument("--image-dir", default="data/raw")

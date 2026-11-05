@@ -75,7 +75,7 @@ detection/        # person detection module (see docs/detection/Person_Detection
 ├── data/         #   dataset conversion, split by flight, offline tiling
 ├── eval/         #   full-frame metrics and visual reports
 ├── deploy/       #   ONNX / TensorRT export
-├── configs/      #   one YAML per experiment
+├── configs/      #   experiment YAMLs, DEIM configs (configs/deim/), tracked split manifest
 └── tracking.py   #   local MLflow helper
 tests/            # pytest
 third_party/      # official model repos (not committed; see Setup)
@@ -97,6 +97,39 @@ pytest
 - DEIM's code assumes `torch.distributed` is initialised, even on one GPU (it's done by its `train.py`/`torchrun`). When building a model in your own script, start a one-process group first: `torch.distributed.init_process_group('gloo', init_method='tcp://127.0.0.1:29511', rank=0, world_size=1)`.
 - PyTorch on Windows is built without libuv: set `$env:USE_LIBUV="0"` before anything that starts a process group.
 - On first build, DEIM downloads the ImageNet-pretrained HGNetV2 backbone (e.g. `PPHGNetV2_B0_stage1.pth`) into `third_party/RT-DETR-main/D-FINE/weight/hgnetv2/` (set by `local_model_dir` in `third_party/DEIM/configs/base/dfine_hgnetv2.yml`, relative to the DEIM folder). That folder only holds cached weights; the model code is in `third_party/DEIM/`.
+
+## Datasets
+Images and labels are **not in git** (size and licences). Download each dataset into `data/raw/<name>/`, then rebuild everything with the commands below; the split is identical on every machine because `detection/configs/split_manifest.json` (tracked) fixes which group goes to which split.
+
+| Dataset | Licence | Download | Expected layout |
+|---|---|---|---|
+| KIOS Small Object Aerial Person Detection | CC BY 4.0 | [Zenodo 7740081](https://zenodo.org/records/7740081): `Images.zip`, `Annotations.zip`, `labels.txt` | `data/raw/kios/Images/{Train,Valid,Test}/`, `data/raw/kios/Annotations/VOC/...` |
+
+```powershell
+# 1. raw dataset -> one COCO file per dataset (fixes KIOS's broken file names and image sizes)
+python -m detection.data.convert kios                      # -> data/coco/kios.json
+
+# 2. train / val / test by group (flight / video), never by frame
+python -m detection.data.split data/coco/kios.json --out data/splits
+#    add more datasets as extra arguments; existing groups keep their split.
+#    --reset re-splits everything and CHANGES THE TEST SET.
+
+# 3. full frames -> 640x640 training tiles (train and val only; test stays full frames)
+python -m detection.data.tile data/splits/train.json data/splits/val.json --image-dir data/raw --out data/tiles
+```
+Result for KIOS: 16,902 train tiles and 2,056 val tiles (3.4 GB) in `data/tiles/`, 639 full test frames in `data/splits/test.json`.
+
+## Training (DEIM-D-FINE-S)
+1. Download the COCO-pretrained checkpoint `deim_dfine_hgnetv2_s_coco_120e.pth` (DEIM README, "S" row, [ckpt link](https://drive.google.com/file/d/1tB8gVJNrfb6dhFvoHJECKOF5VpkthhfC/view?usp=drive_link)) into `weights/` (git-ignored by extension).
+2. From the repo root:
+```powershell
+$env:USE_LIBUV="0"
+# smoke test: 2 epochs
+python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth -u epoches=2
+# full run: 72 epochs
+python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth
+```
+Checkpoints and logs go to `outputs/deim_dfine_s_kios/` (git-ignored). The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down.
 
 **Experiment tracking (local MLflow, no server):** runs go to `mlflow.db` and `mlartifacts/` (git-ignored). Log runs with `detection.tracking.run(...)`; browse them with
 ```powershell
