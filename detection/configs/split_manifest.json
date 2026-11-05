@@ -1,0 +1,69 @@
+{
+  "seed": 0,
+  "ratios": [
+    0.7,
+    0.15,
+    0.15
+  ],
+  "assignments": {
+    "kios/people_0007": "test",
+    "kios/people_0008": "val",
+    "kios/people_0042": "train",
+    "kios/people_0043": "train",
+    "kios/people_0049": "train",
+    "kios/people_0050": "train",
+    "kios/people_0085": "train",
+    "kios/peoplepegia": "train",
+    "kios/ppl": "test",
+    "kios/ppl_2": "train",
+    "kios/ppl_3": "train",
+    "kios/ppl_4": "train"
+  },
+  "summary": {
+    "train": {
+      "people_share": 0.673,
+      "datasets": {
+        "kios": {
+          "images": 2240,
+          "people": 41512,
+          "groups": [
+            "people_0042",
+            "people_0043",
+            "people_0049",
+            "people_0050",
+            "people_0085",
+            "peoplepegia",
+            "ppl_2",
+            "ppl_3",
+            "ppl_4"
+          ]
+        }
+      }
+    },
+    "val": {
+      "people_share": 0.162,
+      "datasets": {
+        "kios": {
+          "images": 257,
+          "people": 9970,
+          "groups": [
+            "people_0008"
+          ]
+        }
+      }
+    },
+    "test": {
+      "people_share": 0.166,
+      "datasets": {
+        "kios": {
+          "images": 639,
+          "people": 10226,
+          "groups": [
+            "people_0007",
+            "ppl"
+          ]
+        }
+      }
+    }
+  }
+}
