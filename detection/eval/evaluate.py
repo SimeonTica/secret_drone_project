@@ -123,6 +123,7 @@ def evaluate(
     fa_rates: tuple[float, ...] = (0.1, 0.5, 1.0, 2.0),
     batch_size: int = 8,
     limit: int | None = None,
+    merge_mode: str = "edge_aware",
 ) -> dict:
     """Evaluate a detector on full frames of a COCO split (e.g. data/splits/test.json).
 
@@ -147,7 +148,7 @@ def evaluate(
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         t0 = time.perf_counter()
         dets = detect_frame(rgb, detector, tile_src=tile_src, overlap=overlap, det_thr=det_thr,
-                            ios_thr=ios_thr, batch_size=batch_size)
+                            ios_thr=ios_thr, batch_size=batch_size, merge_mode=merge_mode)
         seconds += time.perf_counter() - t0
         n_tiles += len(tile_grid(rgb.shape[1], rgb.shape[0], tile_src or detector.input_size, overlap))
         gt = np.array(gts[img["id"]], np.float32).reshape(-1, 4)
@@ -159,7 +160,7 @@ def evaluate(
         "frames": len(frames),
         "people": int(sum(len(f["gt"]) for f in frames)),
         "settings": {"tile_src": tile_src or detector.input_size, "overlap": overlap, "ios_thr": ios_thr,
-                     "det_thr": det_thr, "iou_thr": iou_thr},
+                     "merge_mode": merge_mode, "det_thr": det_thr, "iou_thr": iou_thr},
         "seconds_per_frame": seconds / max(len(frames), 1),
         "tiles_per_frame": n_tiles / max(len(frames), 1),
     }
@@ -246,6 +247,7 @@ def main() -> None:
     p.add_argument("--overlap", type=float, default=0.2)
     p.add_argument("--ios-thr", type=float, default=0.6)
     p.add_argument("--iou-thr", type=float, default=0.3)
+    p.add_argument("--merge", choices=["edge_aware", "greedy"], default="edge_aware")
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--limit", type=int, default=None, help="only the first N frames (quick check)")
     p.add_argument("--device", default="cuda")
@@ -255,7 +257,8 @@ def main() -> None:
     from detection.models.dfine import DFineDetector
     detector = DFineDetector(args.config, args.checkpoint, device=args.device)
     result = evaluate(detector, args.data, args.image_dir, tile_src=args.tile_src, overlap=args.overlap,
-                      ios_thr=args.ios_thr, iou_thr=args.iou_thr, batch_size=args.batch_size, limit=args.limit)
+                      ios_thr=args.ios_thr, iou_thr=args.iou_thr, batch_size=args.batch_size, limit=args.limit,
+                      merge_mode=args.merge)
     save(result, args.out)
     print_summary(result["summary"])
     print(f"\nsaved to {args.out}")

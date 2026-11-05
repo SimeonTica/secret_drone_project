@@ -4,10 +4,12 @@ The same function is used by evaluation and on the drone, so what we measure is
 what we fly.
 """
 
+from typing import Literal
+
 import numpy as np
 
 from detection.models.base import Detections, Detector
-from detection.pipeline.merge import merge
+from detection.pipeline.merge import merge, touches_inner_edge
 from detection.pipeline.tiler import make_tiles, to_frame_coords
 
 
@@ -19,6 +21,7 @@ def detect_frame(
     det_thr: float = 0.25,
     ios_thr: float = 0.6,
     batch_size: int = 16,
+    merge_mode: Literal["edge_aware", "greedy"] = "edge_aware",
 ) -> Detections:
     """Detect people in one full-resolution frame.
 
@@ -31,19 +34,26 @@ def detect_frame(
         det_thr: low on purpose; the confirmation step filters weak candidates.
         ios_thr: duplicate threshold for merging tiles.
         batch_size: tiles per model call (match the TensorRT engine batch).
+        merge_mode: "edge_aware" prefers complete boxes over boxes cut by an inner tile
+            edge (see merge.py); "greedy" is plain score-ordered suppression.
     """
+    h, w = frame.shape[:2]
     out_size = detector.input_size
     tiles, positions = make_tiles(frame, tile_src or out_size, overlap, out_size)
 
-    boxes, scores = [], []
+    boxes, scores, edges = [], [], []
     for start in range(0, len(tiles), batch_size):
         results = detector.predict(tiles[start : start + batch_size])
         for tile, det in zip(positions[start : start + batch_size], results):
             mask = det.scores >= det_thr
             if mask.any():
-                boxes.append(to_frame_coords(det.boxes[mask], tile, out_size))
+                frame_boxes = to_frame_coords(det.boxes[mask], tile, out_size)
+                boxes.append(frame_boxes)
                 scores.append(det.scores[mask])
+                edges.append(touches_inner_edge(frame_boxes, tile, w, h))
 
     if not boxes:
         return Detections.empty()
-    return merge(Detections(np.concatenate(boxes), np.concatenate(scores)), ios_thr)
+    dets = Detections(np.concatenate(boxes), np.concatenate(scores))
+    at_edge = np.concatenate(edges) if merge_mode == "edge_aware" else None
+    return merge(dets, ios_thr, at_edge)

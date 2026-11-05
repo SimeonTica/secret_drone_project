@@ -40,6 +40,20 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 
 **First demo: end of D4** (~4–5 weeks): "on real drone footage of mountain/forest terrain, finds X% of people with Y false alarms per km²". Good enough to show Salvamont and use in grant applications.
 
+## Status (updated 2026-11-05)
+
+| # | State | Done | Open |
+|---|---|---|---|
+| D0 | ✅ done | Conda env (PyTorch 2.5.1, CUDA 12.4), DEIM cloned, `detection/` skeleton, local MLflow, private GitHub repo | – |
+| D1 | 🟡 KIOS done | KIOS: converter (`data/convert.py`), split by group with tracked manifest (`data/split.py`, `configs/split_manifest.json`), 640 training tiles (`data/tile.py`) | **WiSARD:** browser download (Drive quota blocked the script); licence question emailed to afsl@uw.edu. **SARD:** IEEE DataPort "Standard" dataset = subscription; download link requested from Prof. Ivašić-Kos (Univ. Rijeka). Converters + re-split + re-tile once downloaded |
+| D2 | 🟡 built | Full-frame evaluation (`eval/evaluate.py`), visual report (`eval/report.py`), DEIM adapter (`models/dfine.py`), tests | First run on a real checkpoint |
+| D3 | 🟡 training | DEIM-D-FINE-S fine-tuned from COCO on KIOS tiles. Smoke test (2 epochs): val-tile AP50 0.40, AR50 0.71, AP 0.10 (all people "small"). 32-epoch run started 2026-11-05 (~32 h) | Full-frame numbers on KIOS test |
+| D4 | 🟡 started | Tiling for training and inference; edge-aware tile merging (`pipeline/merge.py`) | Compare edge-aware vs greedy merging, overlap, upscaled tiles on full frames |
+
+**KIOS data quirks found (handled in `ConvertKios`):** the VOC `<filename>` tags (and the dataset's own COCO files) repeat one file name for every image → names come from the XML file names; the `ppl*` groups (397 images) are really 2530×1424 or 3840×2160 although their XML says 1920×1080 → boxes scaled to the real size (checked visually). KIOS's own train/valid/test split mixes every video into every split → re-split by group (12 groups: 9 train, 1 val, 2 test).
+
+**Training cost on the laptop (RTX 3050 Laptop, 4 GB):** ~0.84 s per batch of 4 tiles → ~1 h per epoch on KIOS (16,902 tiles), ~3 min evaluation. With WiSARD + SARD the dataset grows 5–10× → plan a rented GPU for full runs.
+
 ## Metrics
 - **Recall** (share of people found): overall and per condition (forest/open/snow, standing/lying, day/night, altitude).
 - **False alarms per km² searched** (more useful to rescuers than precision alone).
@@ -54,20 +68,20 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 - **Dataset bias:** many datasets are summer, daytime, standing people, open ground. Rescue cases are lying down, forest, snow, night. Track per-condition recall and collect missing cases.
 - **Romanian terrain:** test on Carpathian-like scenes (spruce forest, rock, snow); plan our own data collection with Salvamont later.
 - **Thermal confusions:** animals, warm rocks, vehicles. Expect false alarms; the review step handles them.
-- **Disk:** ~38 GB free; check dataset sizes before downloading.
-- **Laptop limits:** RTX 3050 Ti 4 GB → small models, small batches, mixed precision.
+- **Disk:** ~158 GB free (2026-11-05); WiSARD needs ~81 GB (archive + unpacked), KIOS tiles 3.4 GB. Check sizes before downloading.
+- **Laptop limits:** RTX 3050 Laptop 4 GB → small models, batch 4, mixed precision; ~1 h per KIOS epoch.
 
 ## Technology decisions
 Updated 2026-11-05. Details and reasoning: `Person_Detection_Technical.md` (sections 5–6).
 
 | Decision | Options found | Chosen | Licence OK? |
 |---|---|---|---|
-| Datasets (visible) | WiSARD (visible part), SARD (+ Corr), KIOS Small Object Aerial; rejected/held: ForestPersons (ground-level, NC), VTSaR (no licence), Roboflow aerial-person (origin unverified) | **WiSARD + SARD + KIOS** | ✅ WiSARD MIT (confirm it covers the data), SARD CC BY 4.0, KIOS CC BY 4.0 |
+| Datasets (visible) | WiSARD (visible part), SARD (+ Corr), KIOS Small Object Aerial; rejected/held: ForestPersons (ground-level, NC), VTSaR (no licence), Roboflow aerial-person (origin unverified) | **WiSARD + SARD + KIOS** | ✅ WiSARD MIT (confirm it covers the data: emailed afsl@uw.edu 2026-11-05), SARD CC BY 4.0 (IEEE DataPort subscription; link requested from the authors; Kaggle/Roboflow copies are augmented/resized → not for testing), KIOS CC BY 4.0 |
 | Datasets (thermal / visible + thermal) | WiSARD (thermal-only + synced pairs), ForestPersonsIR (NC), VTSaR (no licence), HIT-UAV (to check) | **WiSARD** (D5) | ✅ MIT (confirm) |
 | Detection model | DEIM-D-FINE-S, RF-DETR-S/M, DEIMv2; reference: plain D-FINE-S; rejected: Ultralytics YOLO (AGPL), RF-DETR non-Apache sizes | **Start with DEIM-D-FINE-S**; then compare RF-DETR-S/M and DEIMv2 | ✅ DEIM/D-FINE Apache-2.0; RF-DETR N/S/M/L Apache-2.0; DEIMv2 + DINOv3 weights: **check** |
 | Small-object technique | Tiling (SAHI-style or own), upscaled tiles, training on tiles, temporal confirmation | **Tiling (own code, SAHI as reference)** + confirmation | ✅ SAHI MIT |
 | Training framework | PyTorch + official model repos (DEIM, `rfdetr`, DEIMv2), wrapped by our own `detection/` pipeline code; MMDetection/Detectron2 not used | **PyTorch + official DEIM repo** | ✅ PyTorch BSD; DEIM Apache-2.0 |
-| Experiment tracking | MLflow (local) or W&B | Proposed: MLflow (local) | ✅ Apache-2.0 |
+| Experiment tracking | MLflow (local) or W&B | **MLflow (local, SQLite)**: `detection/tracking.py`; evaluation logs with `--mlflow` | ✅ Apache-2.0 |
 | Edge runtime (Jetson) | ONNX → TensorRT FP16 (INT8 later) | **TensorRT** | ✅ |
 | Labelling (own data) | Own detector pre-labels → SAM 2.1 (or SAM 3) refine + track → human review in CVAT / Label Studio; optional GPS trackers | | ✅ SAM 2 Apache-2.0, CVAT MIT, Label Studio Apache-2.0; SAM 3: check |
 | Thermal camera (later) | | | |

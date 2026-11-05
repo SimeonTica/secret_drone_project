@@ -124,12 +124,31 @@ Result for KIOS: 16,902 train tiles and 2,056 val tiles (3.4 GB) in `data/tiles/
 2. From the repo root:
 ```powershell
 $env:USE_LIBUV="0"
-# smoke test: 2 epochs
+# smoke test: 2 epochs (~2 h)
 python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth -u epoches=2
-# full run: 72 epochs
-python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth
+# main run: 32 epochs (~32 h on an RTX 3050 Laptop, ~1 h per epoch)
+python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios_32e.yml --use-amp --seed 0 -t weights/deim_dfine_hgnetv2_s_coco_120e.pth
+# resume after an interruption
+python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios_32e.yml --use-amp --seed 0 -r outputs/deim_dfine_s_kios_32e/last.pth
 ```
-Checkpoints and logs go to `outputs/deim_dfine_s_kios/` (git-ignored). The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down.
+Checkpoints and logs go to `outputs/<config name>/` (git-ignored); `best_stg1.pth` / `best_stg2.pth` are the best checkpoints on val. The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down. `deim_dfine_s_kios.yml` keeps DEIM's 72-epoch schedule (~3 days locally); `_32e` is the same setup with a shorter schedule.
+
+The AP printed after each epoch is measured on **val tiles** (a sanity check). Judge models with the full-frame evaluation below.
+
+## Evaluation (full frames, real pipeline)
+Runs `detect_frame` (tile → model → merge) on every full test frame, exactly as on the drone, and matches detections to people (IoU ≥ 0.3, because 2–3 px of error on a 12-px person is still a useful detection).
+```powershell
+$env:USE_LIBUV="0"
+python -m detection.eval.evaluate --config detection/configs/deim/deim_dfine_s_kios_32e.yml --checkpoint outputs/deim_dfine_s_kios_32e/best_stg2.pth --out outputs/eval/kios_32e --mlflow kios_32e
+#   --limit 20                 quick check on the first 20 frames
+#   --merge greedy             old tile merging, to compare with the default edge_aware
+python -m detection.eval.report outputs/eval/kios_32e --image-dir data/raw
+#   --fa 1.0                   show another operating point (default 0.5 false alarms per frame)
+```
+- **Main number: recall at a fixed false-alarm rate** (0.1 / 0.5 / 1 / 2 false alarms per frame) and the score threshold that gives it; false alarms per km² follow once datasets carry altitude.
+- Also: recall by person size and by group, AP@0.3 and AP@0.5, seconds per frame.
+- `report.html` (next to `summary.json`) shows crops of misses (smallest first, with any sub-threshold detection nearby), false alarms (most confident first), a sample of hits and the worst full frames.
+- **Tile merging:** boxes touching an inner tile edge may be cut-off people. With `edge_aware` (default) the complete box from the neighbouring tile wins over a higher-scoring cut box and takes the group's best score; `greedy` keeps the highest score only.
 
 **Experiment tracking (local MLflow, no server):** runs go to `mlflow.db` and `mlartifacts/` (git-ignored). Log runs with `detection.tracking.run(...)`; browse them with
 ```powershell

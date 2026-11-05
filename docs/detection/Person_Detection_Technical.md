@@ -375,6 +375,8 @@ Cut smaller tiles (e.g. 320×320) and upscale to model size (640): every person 
 - This reintroduces an NMS-like step even with DETRs, but only at tile borders, with a simple rule.
 - **Optional full-frame pass** (whole frame shrunk to tile size) to catch large/close people split by tiles; merge with tile results.
 
+**Implemented (2026-11-05, `pipeline/merge.py`, `merge_mode="edge_aware"`, the default in `detect_frame`):** each box is flagged if it touches an *inner* tile edge (a tile border that is not the frame border, 2 px margin). Duplicates are grouped by IoS ≥ 0.6; within a group a complete box is kept in preference to a cut one even if the cut one scored higher, and the kept box gets the group's highest score (so the threshold sweep never loses the person). A cut box with no complete twin is kept, never dropped: dropping it would turn a missed twin into a missed person. `merge_mode="greedy"` keeps the old score-only rule for comparison (`evaluate --merge greedy`).
+
 ### 8.6 Train the way you deploy
 Same tile size, scale and preprocessing in training, evaluation and inference. Most "worked in training, not in flight" bugs are mismatches here.
 
@@ -474,6 +476,10 @@ Decisions:
 - **Empty tiles (~95%+):** keep **all** positive tiles; **sample** empty ones (start ~1–2 empty per positive); **always keep hard negatives** (rocks, logs, animals; later rescuer-rejected false alarms).
 - **Offline tiling** (cut once, save) to start; **online** (random tile positions per epoch, people at every position) later.
 
+**Implemented (2026-11-05, `data/tile.py`):** the inference grid (`tile_grid`, 640 px, overlap 0.2), boxes kept if ≥ 50 % visible (clipped), smaller slivers **painted over with the tile's mean colour** so the model is never punished for seeing an unlabelled half-person, 1.5 empty tiles per positive tile sampled deterministically per frame. Train and val only; test stays full frames. KIOS: 16,902 train / 2,056 val tiles.
+
+**Augmentation actually used (DEIM config `configs/deim/deim_dfine_s_kios.yml`):** photometric distortion, zoom-out limited to 1.5× (DEIM default 4× would shrink 12-px people to ~3 px), IoU crop (zooms in), horizontal flip, MixUp in the early epochs, multi-scale 480–800 until the last stage. **Mosaic is off**: it resizes four tiles into one and halves every person; dense tiles already give DEIM's "more positives per image". Rotations / vertical flips from the table are not in yet.
+
 **Augmentations (on tiles):**
 | Augmentation | Why |
 |---|---|
@@ -500,6 +506,8 @@ report(recall_at_fa_per_km2, recall_by_size, recall_by_condition, AP)
 - **Sweep the confidence threshold** → curve → read recall at FA ≤ 5/km².
 - **Split by location/flight**; never train on the test split.
 - **Visual report:** grid of hits (green), misses (red), false alarms (orange).
+
+**Implemented (2026-11-05):** `eval/evaluate.py` (greedy matching by score at IoU ≥ 0.3, one pass gives the whole threshold sweep; recall at 0.1 / 0.5 / 1 / 2 false alarms **per frame** until datasets carry altitude for FA/km²; recall by size and group; AP@0.3 and AP@0.5; s/frame) and `eval/report.py` (`report.html`: misses smallest first with any sub-threshold detection nearby, false alarms most confident first, sample of hits, worst full frames). Commands in the README.
 
 ### 10.3 Inference pipeline (drone)
 ```python
