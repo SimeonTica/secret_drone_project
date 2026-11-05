@@ -1,8 +1,8 @@
 # Third-party model repos (cloned separately, see README)
 third_party/
 
-# Data, outputs, weights
-data/
+# Data, outputs, weights (/data = datasets at the repo root only; detection/data/ is code)
+/data/
 outputs/
 *.pth
 *.pt
