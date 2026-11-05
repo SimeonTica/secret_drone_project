@@ -67,11 +67,42 @@ docs/
 **Finance** (`docs/finance/`)
 - [`Financial_Plan_5Y.md`](docs/finance/Financial_Plan_5Y.md): 5-year costs/revenue/funding, scenarios, valuation, yearly actuals table
 
-## Planned code layout
+## Code layout
 ```
 detection/        # person detection module (see docs/detection/Person_Detection_Technical.md, section 11)
-localization/     # GPS-free navigation (see docs/navigation/Implementation_Roadmap.md)
+├── models/       #   Detector interface + model adapters (D-FINE/DEIM first)
+├── pipeline/     #   tiling, merging, detect_frame, geolocation, confirmation
+├── data/         #   dataset conversion, split by flight, offline tiling
+├── eval/         #   full-frame metrics and visual reports
+├── deploy/       #   ONNX / TensorRT export
+├── configs/      #   one YAML per experiment
+└── tracking.py   #   local MLflow helper
+tests/            # pytest
+third_party/      # official model repos (not committed; see Setup)
+localization/     # GPS-free navigation (planned; see docs/navigation/Implementation_Roadmap.md)
 ```
+
+## Setup
+```powershell
+conda create -n drone python=3.11 -y
+conda activate drone
+pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+git clone https://github.com/ShihuaHuang95/DEIM.git third_party/DEIM
+pip install -r third_party/DEIM/requirements.txt -r detection/requirements.txt
+pip install "transformers<5"   # transformers 5.x needs torch>=2.6; we stay on 2.5.1 for DEIM
+pytest
+```
+
+**Windows notes for DEIM:**
+- DEIM's code assumes `torch.distributed` is initialised, even on one GPU (it's done by its `train.py`/`torchrun`). When building a model in your own script, start a one-process group first: `torch.distributed.init_process_group('gloo', init_method='tcp://127.0.0.1:29511', rank=0, world_size=1)`.
+- PyTorch on Windows is built without libuv: set `$env:USE_LIBUV="0"` before anything that starts a process group.
+- On first build, DEIM downloads the ImageNet-pretrained HGNetV2 backbone (e.g. `PPHGNetV2_B0_stage1.pth`) into `third_party/RT-DETR-main/D-FINE/weight/hgnetv2/` (set by `local_model_dir` in `third_party/DEIM/configs/base/dfine_hgnetv2.yml`, relative to the DEIM folder). That folder only holds cached weights; the model code is in `third_party/DEIM/`.
+
+**Experiment tracking (local MLflow, no server):** runs go to `mlflow.db` and `mlartifacts/` (git-ignored). Log runs with `detection.tracking.run(...)`; browse them with
+```powershell
+mlflow ui --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts
+```
+and open http://127.0.0.1:5000.
 
 ## Principles for contributors
 - Every model, library and dataset must allow **commercial use** (check licences, including model weights).

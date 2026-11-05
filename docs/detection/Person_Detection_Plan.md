@@ -57,18 +57,39 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 - **Disk:** ~38 GB free; check dataset sizes before downloading.
 - **Laptop limits:** RTX 3050 Ti 4 GB → small models, small batches, mixed precision.
 
-## Technology decisions (to fill in)
+## Technology decisions
+Updated 2026-11-05. Details and reasoning: `Person_Detection_Technical.md` (sections 5–6).
+
 | Decision | Options found | Chosen | Licence OK? |
 |---|---|---|---|
-| Datasets (visible) | | | |
-| Datasets (thermal / visible + thermal) | | | |
-| Detection model | | | |
-| Small-object technique | | | |
-| Training framework | | | |
-| Experiment tracking | | | |
-| Edge runtime (Jetson) | | | |
+| Datasets (visible) | WiSARD (visible part), SARD (+ Corr), KIOS Small Object Aerial; rejected/held: ForestPersons (ground-level, NC), VTSaR (no licence), Roboflow aerial-person (origin unverified) | **WiSARD + SARD + KIOS** | ✅ WiSARD MIT (confirm it covers the data), SARD CC BY 4.0, KIOS CC BY 4.0 |
+| Datasets (thermal / visible + thermal) | WiSARD (thermal-only + synced pairs), ForestPersonsIR (NC), VTSaR (no licence), HIT-UAV (to check) | **WiSARD** (D5) | ✅ MIT (confirm) |
+| Detection model | DEIM-D-FINE-S, RF-DETR-S/M, DEIMv2; reference: plain D-FINE-S; rejected: Ultralytics YOLO (AGPL), RF-DETR non-Apache sizes | **Start with DEIM-D-FINE-S**; then compare RF-DETR-S/M and DEIMv2 | ✅ DEIM/D-FINE Apache-2.0; RF-DETR N/S/M/L Apache-2.0; DEIMv2 + DINOv3 weights: **check** |
+| Small-object technique | Tiling (SAHI-style or own), upscaled tiles, training on tiles, temporal confirmation | **Tiling (own code, SAHI as reference)** + confirmation | ✅ SAHI MIT |
+| Training framework | PyTorch + official model repos (DEIM, `rfdetr`, DEIMv2), wrapped by our own `detection/` pipeline code; MMDetection/Detectron2 not used | **PyTorch + official DEIM repo** | ✅ PyTorch BSD; DEIM Apache-2.0 |
+| Experiment tracking | MLflow (local) or W&B | Proposed: MLflow (local) | ✅ Apache-2.0 |
+| Edge runtime (Jetson) | ONNX → TensorRT FP16 (INT8 later) | **TensorRT** | ✅ |
+| Labelling (own data) | Own detector pre-labels → SAM 2.1 (or SAM 3) refine + track → human review in CVAT / Label Studio; optional GPS trackers | | ✅ SAM 2 Apache-2.0, CVAT MIT, Label Studio Apache-2.0; SAM 3: check |
 | Thermal camera (later) | | | |
 | Visual camera (later) | | | |
+
+### Datasets in detail
+| Dataset | Content | Terrain | Licence / access | Role |
+|---|---|---|---|---|
+| **WiSARD** (Univ. of Washington, IROS 2022) | 26,862 visible + 29,989 thermal labelled images; 15,453 time-synced visible+thermal pairs (not necessarily pixel-aligned) | ✅ Wilderness: forest, mountains, snow, fog, dawn, dusk, night (Washington State) | MIT text on the site, written for "software": **email afsl@uw.edu to confirm it covers images + labels commercially**. Google Drive: full 40.5 GB (needs disk space), sample 972 MB | Main visible + thermal training; **main test set** (split by flight). Check overlap between visual-only and pair sets |
+| **SARD** (Univ. of Rijeka, IEEE Access 2021) | 1,981 frames from ~35 min of video; actors as injured/exhausted people; pose classes (standing, walking, running, sitting, lying, not defined); Corr extension with simulated fog/snow/ice/blur | ⚠️ Partly natural: gravel roads, quarries, grass, forest shade (Croatia) | CC BY 4.0; download needs an IEEE DataPort subscription (or ask the authors). ~4.4 GB | Stage 2 training + test set (**split by video sequence**); recall by pose; Corr as stress test |
+| **KIOS Small Object Aerial Person** (Univ. of Cyprus, 2023) | 3,136 images, 61,708 people (~20 per image); YOLO/COCO/VOC labels | ❌ Campus + civil defence exercises (Cyprus) | CC BY 4.0, open (Zenodo). 3.7 GB | Stage 1 small-object training; separate small-object test only. Check for split leakage |
+
+Gaps: Carpathian terrain, seasons, people under canopy / in snow, our own camera → **own data with Salvamont** (D9 onward). Do a leave-one-dataset-out test to estimate generalisation.
+
+### Models in detail
+| Model | Role | Key points |
+|---|---|---|
+| **DEIM-D-FINE-S** | **Start here** (main pick) | D-FINE architecture (HGNetv2 CNN, stride-8 features, edge-distribution boxes) trained with DEIM (Dense O2O + MAL: fast training, suits sparse data). Tiles 640. |
+| **RF-DETR-S / M** | Challenger | DINOv2 ViT backbone, best expected transfer with little data; ~14 px patches ≈ person size (test small-person recall; consider upscaled tiles); tiles 616/672 (multiple of 56). |
+| **DEIMv2** | Challenger (edge-friendly) | DEIM with DINOv3 backbones + very small variants; **check code and DINOv3 weight licences** before use. |
+
+Selection: same tiled data and split; pick best **recall at ≤5 FA/km²** that meets Jetson speed (≥20 tiles/s); tie → simpler to deploy.
 
 ## Links to other work
 - **Autonomy:** detection is what lets the drone keep searching without a link (`Product_Vision.md`).

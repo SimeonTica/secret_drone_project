@@ -1,0 +1,27 @@
+# Third-party model repos (cloned separately, see README)
+third_party/
+
+# Data, outputs, weights
+data/
+outputs/
+*.pth
+*.pt
+*.onnx
+*.engine
+
+# MLflow (local tracking)
+mlflow.db
+mlartifacts/
+mlruns/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,10 @@
+# Install PyTorch first (CUDA 12.4 build, matches driver ≥ 550):
+#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+# DEIM's own requirements: pip install -r third_party/DEIM/requirements.txt
+mlflow
+pycocotools
+opencv-python
+pyproj
+pandas
+matplotlib
+pytest

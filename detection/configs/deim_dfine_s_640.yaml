@@ -1,0 +1,27 @@
+# First experiment: DEIM-D-FINE-S on 640 tiles (milestone D3).
+# One YAML per experiment; change one thing at a time.
+
+name: deim_dfine_s_640
+model:
+  type: dfine
+  deim_config: third_party/DEIM/configs/deim_dfine/deim_hgnetv2_s_coco.yml  # check exact name in the repo
+  checkpoint: null            # COCO-pretrained weights to fine-tune from
+  input_size: 640
+
+data:
+  train: [wisard_visible, sard, kios]
+  test: [wisard_visible, sard]   # main wilderness test sets, split by flight/sequence
+  tile_src: 640                  # < input_size = upscaled tiles (e.g. 320 → 2×)
+  overlap: 0.2
+  min_visible: 0.5
+  empty_per_positive: 1.5
+
+train:
+  batch_size: 4                  # 4 GB GPU: small batch + AMP
+  grad_accum: 4
+  amp: true
+  epochs: null                   # follow DEIM's schedule for the S model
+
+inference:
+  det_thr: 0.25
+  ios_thr: 0.6
