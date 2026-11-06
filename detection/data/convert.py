@@ -12,14 +12,16 @@ so splits that combine datasets need a single image folder.
 Usage:
     python -m detection.data.convert kios            # data/raw/kios → data/coco/kios.json
     python -m detection.data.convert kios --src data/raw/kios --out data/coco
+    python -m detection.data.convert wisard          # → data/coco/wisard_visible.json + wisard_thermal.json
 """
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Literal
 import os
+import re
 
-from PIL import Image as PILImage   # aliased: `Image` is our pydantic model below
+from PIL import Image as PILImage
 
 class Image(BaseModel):
     id: int
@@ -30,6 +32,7 @@ class Image(BaseModel):
     group: str | None = None
     split_orig: Literal["train", "valid", "test"] | None = None
     modality: Literal["visible", "thermal"]
+    camera: str | None = None
 
 class Annotation(BaseModel):
     id: int
@@ -82,8 +85,8 @@ class ConvertDataset(ABC):
         self.categories = [Category(id=1, name="person")]
 
     @abstractmethod
-    def convert_to_coco(self, src_dir, out_json_dir):
-        """implement the conversion function"""
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        """Convert and write the COCO file(s); return (path, images, annotations) per file."""
 
 class ConvertKios(ConvertDataset):
     """KIOS Small Object Aerial Person Detection (Zenodo 7740081).
@@ -171,10 +174,154 @@ class ConvertKios(ConvertDataset):
         os.makedirs(out_json_dir, exist_ok=True)
         with open(os.path.join(out_json_dir, "kios.json"), "w", encoding="utf-8") as f:
             f.write(dataset_json)
+        return [(os.path.join(out_json_dir, "kios.json"), len(self.images), len(self.annotations))]
+
+class ConvertWiSARD(ConvertDataset):
+    """WiSARD v1 (UW Autonomous Flight Systems Lab), visible and thermal.
+
+    Layout: one folder per flight, `<yymmdd>_<Location>_<Camera>_<VIS|IR>[_<n>]`, e.g.
+    `210327_Airfield_FLIR_IR_1`, `200426_SkookumCreek_Mavic_Mini_VIS_0006`, `200717_Mission_FLIR_VIS`.
+    Each image has a YOLO label file with the same name: `0 cx cy w h` per person, all
+    normalised to the image size (x by width, y by height), centre-based.
+
+    - group = LOCATION only: flights of the same place (other runs, other days, VIS and IR
+      of the same flight) look alike, so they must land in the same split. The test set
+      then measures "a place the model has never seen", like the Carpathians.
+    - Labels are matched to images by exact name without the extension: FLIR thermal
+      names contain dots (`...8-28-04 AM).mp4_00000.jpg`).
+    - Images without a label file, or with an empty one, are kept with no annotations
+      (valid empty frames / negatives).
+    - Image size is read from each image: sizes vary from 640×512 (thermal) to 4096×2160.
+    - Visible and thermal go to separate files (`wisard_visible.json`, `wisard_thermal.json`):
+      they are trained as separate models.
+    """
+
+    IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
+    FOLDER_RE = re.compile(r"^(?P<date>\d{6})_(?P<location>[^_]+)_(?P<camera>.+)_(?P<band>VIS|IR)(?:_(?P<run>\d+))?$")
+    MODALITY = {"VIS": "visible", "IR": "thermal"}
+
+    def __init__(self):
+        super().__init__()
+        self.report: dict[str, dict] = {}          # per folder: counts and count.txt check
+
+    @classmethod
+    def parse_folder(cls, name: str) -> dict:
+        """`210327_Airfield_FLIR_IR_1` → {date, group: "Airfield", camera: "FLIR", modality: "thermal"}."""
+        m = cls.FOLDER_RE.match(name)
+        if m is None:
+            raise ValueError(f"unexpected WiSARD folder name: {name!r}")
+        return {"date": m["date"], "group": m["location"], "camera": m["camera"],
+                "modality": cls.MODALITY[m["band"]]}
+
+    @staticmethod
+    def yolo_to_coco(cx: float, cy: float, w: float, h: float, width: int, height: int) -> list[float] | None:
+        """Normalised YOLO centre box → COCO [x, y, w, h] in pixels, clipped to the image.
+
+        Returns None if nothing of the box is left inside the image.
+        """
+        w_px, h_px = w * width, h * height
+        x, y = cx * width - w_px / 2, cy * height - h_px / 2
+        x1, y1 = max(0.0, x), max(0.0, y)
+        x2, y2 = min(float(width), x + w_px), min(float(height), y + h_px)
+        if x2 - x1 <= 0 or y2 - y1 <= 0:
+            return None
+        return [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]
+
+    @staticmethod
+    def read_labels(path: str) -> list[tuple[float, float, float, float]]:
+        """YOLO lines `0 cx cy w h`; empty lines skipped; anything else is an error."""
+        boxes = []
+        with open(path, encoding="utf-8") as f:
+            for n, line in enumerate(f.read().splitlines(), start=1):
+                parts = line.split()
+                if not parts:
+                    continue
+                if len(parts) != 5:
+                    raise ValueError(f"{path}:{n}: expected 5 values, got {line!r}")
+                if parts[0] != "0":
+                    raise ValueError(f"{path}:{n}: unexpected class {parts[0]!r} (WiSARD has only 0 = human)")
+                boxes.append(tuple(float(v) for v in parts[1:]))
+        return boxes
+
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        self.images, self.annotations, self.report = [], [], {}
+        dataset_dir = os.path.basename(os.path.normpath(src_dir))      # "wisard"
+        per_modality = {m: {"images": [], "annotations": []} for m in self.MODALITY.values()}
+
+        folders = sorted(d for d in os.listdir(src_dir) if os.path.isdir(os.path.join(src_dir, d)))
+        for folder in folders:
+            meta = self.parse_folder(folder)
+            folder_path = os.path.join(src_dir, folder)
+            files = os.listdir(folder_path)
+            images = {os.path.splitext(f)[0]: f for f in files if os.path.splitext(f)[1].lower() in self.IMAGE_EXTS}
+            labels = {os.path.splitext(f)[0]: f for f in files
+                      if os.path.splitext(f)[1].lower() == ".txt" and f != "count.txt"}
+            orphans = sorted(set(labels) - set(images))
+            if orphans:
+                raise FileNotFoundError(f"{folder}: {len(orphans)} label files without an image, e.g. {orphans[0]}.txt")
+
+            out = per_modality[meta["modality"]]
+            n_people = n_unlabelled = n_clipped_away = 0
+            for stem in sorted(images):
+                image_path = os.path.join(folder_path, images[stem])
+                with PILImage.open(image_path) as im:                     # header only
+                    width, height = im.size
+                image_id = len(out["images"])
+
+                if stem in labels:
+                    boxes = self.read_labels(os.path.join(folder_path, labels[stem]))
+                else:
+                    boxes = []                                             # no label file: empty frame
+                    n_unlabelled += 1
+                for cx, cy, w, h in boxes:
+                    bbox = self.yolo_to_coco(cx, cy, w, h, width, height)
+                    if bbox is None:
+                        n_clipped_away += 1
+                        continue
+                    out["annotations"].append(Annotation(id=len(out["annotations"]), image_id=image_id, bbox=bbox,
+                                                         area=round(bbox[2] * bbox[3], 2)))
+                n_people += len(boxes)
+
+                out["images"].append(Image(id=image_id, file_name=f"{dataset_dir}/{folder}/{images[stem]}",
+                                           width=width, height=height, dataset="wisard", group=meta["group"],
+                                           modality=meta["modality"], camera=meta["camera"]))
+
+            self.report[folder] = {"images": len(images), "people": n_people, "without_label_file": n_unlabelled,
+                                   "boxes_outside_image": n_clipped_away,
+                                   "count_txt": self._read_count(os.path.join(folder_path, "count.txt"))}
+
+        os.makedirs(out_json_dir, exist_ok=True)
+        written = []
+        for modality, out in per_modality.items():
+            if not out["images"]:
+                continue
+            dataset = CocoDataset(images=out["images"], annotations=out["annotations"], categories=self.categories)
+            path = os.path.join(out_json_dir, f"wisard_{modality}.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(dataset.model_dump_json(indent=4))
+            self.images += out["images"]
+            self.annotations += out["annotations"]
+            written.append((path, len(out["images"]), len(out["annotations"])))
+        return written
+
+    @staticmethod
+    def _read_count(path: str) -> dict | None:
+        """count.txt: 'Number of humans: N / number of images: M' → {"people": N, "images": M}."""
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            nums = [int(n) for n in re.findall(r"\d+", f.read())]
+        return {"people": nums[0], "images": nums[1]} if len(nums) >= 2 else None
+
+    def count_mismatches(self) -> dict[str, dict]:
+        """Folders where our counts differ from the dataset's own count.txt."""
+        return {k: v for k, v in self.report.items()
+                if v["count_txt"] and (v["count_txt"]["people"], v["count_txt"]["images"]) != (v["people"], v["images"])}
 
 
 CONVERTERS: dict[str, type[ConvertDataset]] = {
     "kios": ConvertKios,
+    "wisard": ConvertWiSARD,
 }
 
 
@@ -186,13 +333,20 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("dataset", choices=sorted(CONVERTERS))
     p.add_argument("--src", help="raw dataset folder (default: data/raw/<dataset>)")
-    p.add_argument("--out", default="data/coco", help="folder for <dataset>.json")
+    p.add_argument("--out", default="data/coco", help="output folder for the COCO json file(s)")
     args = p.parse_args()
     src = args.src or os.path.join("data", "raw", args.dataset)
     converter = CONVERTERS[args.dataset]()
-    converter.convert_to_coco(src, args.out)
-    print(f"{args.dataset}: {len(converter.images)} images, {len(converter.annotations)} boxes "
-          f"-> {os.path.join(args.out, args.dataset + '.json')}")
+    for path, n_images, n_boxes in converter.convert_to_coco(src, args.out):
+        print(f"{path}: {n_images} images, {n_boxes} boxes")
+    report = getattr(converter, "report", {})
+    if report:
+        unlabelled = sum(v["without_label_file"] for v in report.values())
+        outside = sum(v["boxes_outside_image"] for v in report.values())
+        print(f"images without a label file (kept, empty): {unlabelled} | boxes entirely outside the image (dropped): {outside}")
+        for folder, v in converter.count_mismatches().items():
+            print(f"  count.txt differs in {folder}: ours {v['people']} people / {v['images']} images, "
+                  f"count.txt {v['count_txt']['people']} / {v['count_txt']['images']}")
 
 
 if __name__ == "__main__":
