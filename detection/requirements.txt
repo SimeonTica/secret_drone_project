@@ -1,6 +1,13 @@
-# Install PyTorch first (CUDA 12.4 build, matches driver ≥ 550):
-#   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
-# DEIM's own requirements: pip install -r third_party/DEIM/requirements.txt
+# Install PyTorch first. The build depends on the GPU:
+#   Laptop (RTX 3050, driver >= 550): CUDA 12.4 build
+#     pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
+#   RTX 5090 (Blackwell, sm_120) pod: PyTorch >= 2.7, CUDA >= 12.8 build, driver >= 570
+#     pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#   H100: any PyTorch >= 2.0 (CUDA >= 11.8) works; the cu128 build above is fine too.
+# Check: python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_arch_list())"
+#   (on a 5090 the list must contain sm_120)
+# Then: pip install -r third_party/DEIM/requirements.txt -r detection/requirements.txt
+#   (DEIM only asks for torch>=2.0.1, so it keeps the PyTorch installed above)
 mlflow
 pycocotools
 opencv-python

@@ -88,6 +88,8 @@ conda create -n drone python=3.11 -y
 conda activate drone
 pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
 git clone https://github.com/ShihuaHuang95/DEIM.git third_party/DEIM
+git -C third_party/DEIM checkout 09d35d5            # the commit our patches are made for
+git -C third_party/DEIM apply ../../patches/deim_torchvision_0.21.patch   # see patches/ below
 pip install -r third_party/DEIM/requirements.txt -r detection/requirements.txt
 pip install "transformers<5"   # transformers 5.x needs torch>=2.6; we stay on 2.5.1 for DEIM
 pytest
@@ -150,6 +152,24 @@ python -m detection.data.merge data/tiles_all/train.json data/tiles_all/train_ir
 python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all.yml --use-amp --seed 0 -t outputs/deim_dfine_s_kios_32e/best_stg1.pth
 ```
 Result: 104,019 training tiles (87,685 visible + 16,334 thermal, 22 GB), 21,581 val tiles (visible only: WiSARD's val location SkookumCreek has no thermal flight). Thermal frames (640×512) are one tile each, padded like at inference.
+
+### Training on a rented GPU (RunPod)
+```powershell
+# on the PC: code, DEIM, weights and tiles to the pod (6 parallel SSH streams; run again to resume)
+powershell -ExecutionPolicy Bypass -File .\scripts\copy_to_pod.ps1 -PodHost <ip> -Port <port>
+```
+```bash
+# on the pod: installs, trains, resumes from last.pth after a crash/hang (3x), then stops the pod
+cd /workspace/Drone_Secret_Project && tmux new -s train 'bash scripts/pod_train.sh'
+tail -f outputs/deim_dfine_s_all_gpu/train.log
+```
+- Pod: RunPod PyTorch template, PyTorch ≥ 2.7 with CUDA ≥ 12.8 (an RTX 5090 needs `sm_120` in `torch.cuda.get_arch_list()`), "SSH terminal access" on (the copy needs the direct IP + port). `/workspace` survives stopping the pod, not terminating it.
+- RTX 5090, batch 32: ~0.37 s/step, ~23 min per epoch with val, ~19 h for 48 epochs.
+- Pitfalls the script handles: PEP 668 blocks pip on RunPod images (`PIP_BREAK_SYSTEM_PACKAGES=1`); `mlflow` cannot replace Debian's `blinker` (`--ignore-installed blinker`, our requirements are optional for training); the 1024 open-file limit breaks the DataLoader (`received 0 items of ancdata`, so `ulimit -n 65536`).
+
+### `patches/`: our changes to DEIM
+`third_party/` is not in git, so changes to DEIM are kept as patch files (made against DEIM commit `09d35d5`) and applied after cloning (`pod_train.sh` applies them itself):
+- `deim_torchvision_0.21.patch`: torchvision ≥ 0.21 calls `transform` / `make_params` instead of `_transform` / `_get_params`, so DEIM's own transforms (`PadToSize`, `ConvertBoxes`, `ConvertPILImage`) crashed with `NotImplementedError` in the DataLoader. The patch aliases the old names; it works on old and new torchvision. Needed on an RTX 5090, whose cu128 builds start at torchvision 0.21.
 
 Checkpoints and logs go to `outputs/<config name>/` (git-ignored); `best_stg1.pth` / `best_stg2.pth` are the best checkpoints on val. The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down. `deim_dfine_s_kios.yml` keeps DEIM's 72-epoch schedule (~3 days locally); `_32e` is the same setup with a shorter schedule.
 

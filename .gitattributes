@@ -1,0 +1,3 @@
+# Shell scripts and patches run/apply on Linux (the pod): keep LF even with core.autocrlf=true
+*.sh    text eol=lf
+*.patch text eol=lf
