@@ -135,6 +135,22 @@ python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios_32e
 # resume after an interruption
 python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_kios_32e.yml --use-amp --seed 0 -r outputs/deim_dfine_s_kios_32e/last.pth
 ```
+**All datasets, one shared visible + thermal model** (`deim_dfine_s_all.yml`, fine-tunes the KIOS model):
+```powershell
+# visible: KIOS + WiSARD VIS + SARD -> data/splits, tiled into data/tiles_all (train.json, val.json)
+python -m detection.data.split data/coco/kios.json data/coco/wisard_visible.json data/coco/sard.json --out data/splits
+python -m detection.data.tile data/splits/train.json data/splits/val.json --image-dir data/raw --out data/tiles_all
+# thermal: same group assignments; a manifest COPY because a split run only keeps the groups it was given
+Copy-Item detection/configs/split_manifest.json $env:TEMP/manifest_ir.json
+python -m detection.data.split data/coco/wisard_thermal.json --out data/splits_ir --manifest $env:TEMP/manifest_ir.json
+Rename-Item data/splits_ir/train.json train_ir.json; Rename-Item data/splits_ir/val.json val_ir.json; Rename-Item data/splits_ir/test.json test_ir.json
+python -m detection.data.tile data/splits_ir/train_ir.json --image-dir data/raw --out data/tiles_all
+python -m detection.data.merge data/tiles_all/train.json data/tiles_all/train_ir.json --out data/tiles_all/train_all.json
+# train (laptop: ~6.5 h per epoch, 16 epochs; rented RTX 5090 / H100: deim_dfine_s_all_gpu.yml, batch 32, 48 epochs)
+python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all.yml --use-amp --seed 0 -t outputs/deim_dfine_s_kios_32e/best_stg1.pth
+```
+Result: 104,019 training tiles (87,685 visible + 16,334 thermal, 22 GB), 21,581 val tiles (visible only: WiSARD's val location SkookumCreek has no thermal flight). Thermal frames (640×512) are one tile each, padded like at inference.
+
 Checkpoints and logs go to `outputs/<config name>/` (git-ignored); `best_stg1.pth` / `best_stg2.pth` are the best checkpoints on val. The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down. `deim_dfine_s_kios.yml` keeps DEIM's 72-epoch schedule (~3 days locally); `_32e` is the same setup with a shorter schedule.
 
 The AP printed after each epoch is measured on **val tiles** (a sanity check). Judge models with the full-frame evaluation below.

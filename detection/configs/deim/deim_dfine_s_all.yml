@@ -1,0 +1,46 @@
+# DEIM-D-FINE-S on ALL datasets: KIOS + WiSARD visible + SARD + WiSARD thermal (one shared model).
+# Fine-tunes the KIOS model, so the head already knows "person"; the schedule is shorter.
+#
+# Data (see README): tiles in data/tiles_all/
+#   train_all.json = train.json (visible: 87,685 tiles) + train_ir.json (thermal: 16,334 tiles)
+#   val.json       = visible only (WiSARD's val location has no thermal flight)
+#
+#   $env:USE_LIBUV="0"
+#   python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all.yml --use-amp --seed 0 -t outputs/deim_dfine_s_kios_32e/best_stg1.pth
+#   resume:  ... -r outputs/deim_dfine_s_all/last.pth   (instead of -t)
+#
+# Cost: 104,019 tiles / batch 4 = 26,000 steps per epoch. RTX 3050 Laptop (~0.84 s/step):
+# ~6 h + ~35 min val per epoch → ~4.5 days for 16 epochs. On a rented GPU (RTX 5090 / H100) use
+# deim_dfine_s_all_gpu.yml instead: batch 32, 48 epochs.
+#
+# Stages (DEIM rule: flat = 4 + stop / 2 → 11):
+#   epoch  0      no augmentation (adapt to the new data mix)
+#   epochs 1-10   augmentation + MixUp, LR flat
+#   epochs 11-13  augmentation, LR cosine decay
+#   epochs 14-15  no augmentation, multi-scale off (finish on clean 640 tiles)
+
+__include__: [
+  './deim_dfine_s_kios.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_all
+
+train_dataloader:
+  dataset:
+    img_folder: data/tiles_all
+    ann_file: data/tiles_all/train_all.json
+    transforms:
+      policy:
+        epoch: [1, 11, 14]
+  collate_fn:
+    mixup_epochs: [1, 11]
+    stop_epoch: 14
+
+val_dataloader:
+  dataset:
+    img_folder: data/tiles_all
+    ann_file: data/tiles_all/val.json
+
+epoches: 16
+flat_epoch: 11
+no_aug_epoch: 2

@@ -1,0 +1,55 @@
+# deim_dfine_s_all.yml for a rented GPU (RTX 5090 32 GB / H100 80 GB): batch 32, 48 epochs.
+# Batch 32 is DEIM's original setting, so DEIM's original learning rates apply unchanged.
+#
+#   python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all_gpu.yml --use-amp --seed 0 -t outputs/deim_dfine_s_kios_32e/best_stg1.pth
+#   resume:  ... -r outputs/deim_dfine_s_all_gpu/last.pth   (instead of -t)
+#   (on Windows first: $env:USE_LIBUV="0")
+#
+# 104,019 tiles / 32 = 3,250 steps per epoch. Best checkpoint on val is kept (best_stg1/2.pth),
+# so if val stops improving early, stop the run and use that.
+#
+# Stages (DEIM rule: flat = 4 + stop / 2 → 26):
+#   epochs  0-1   no augmentation (adapt to the new data mix)
+#   epochs  2-25  augmentation + MixUp, LR flat
+#   epochs 26-43  augmentation, LR cosine decay
+#   epochs 44-47  no augmentation, multi-scale off (finish on clean 640 tiles)
+
+__include__: [
+  './deim_dfine_s_all.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_all_gpu
+
+train_dataloader:
+  total_batch_size: 32
+  num_workers: 12                     # JPEG decoding; lower it if the pod has fewer CPU cores
+  dataset:
+    transforms:
+      policy:
+        epoch: [2, 26, 44]
+  collate_fn:
+    mixup_epochs: [2, 26]
+    stop_epoch: 44
+
+val_dataloader:
+  total_batch_size: 64
+  num_workers: 12
+
+epoches: 48
+flat_epoch: 26
+no_aug_epoch: 4
+
+# DEIM's original S learning rates (for batch 32). The parameter-group list is replaced as a
+# whole, so it is repeated in full.
+optimizer:
+  type: AdamW
+  params:
+    -
+      params: '^(?=.*backbone)(?!.*bn).*$'
+      lr: 0.0002
+    -
+      params: '^(?=.*(?:norm|bn)).*$'
+      weight_decay: 0.
+  lr: 0.0004
+  betas: [0.9, 0.999]
+  weight_decay: 0.0001
