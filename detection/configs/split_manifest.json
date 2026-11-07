@@ -17,11 +17,27 @@
     "kios/ppl": "test",
     "kios/ppl_2": "train",
     "kios/ppl_3": "train",
-    "kios/ppl_4": "train"
+    "kios/ppl_4": "train",
+    "sard/forest_road": "train",
+    "sard/hillside": "test",
+    "sard/meadow_pond": "train",
+    "sard/quarry": "train",
+    "wisard/Airfield": "train",
+    "wisard/Baker": "test",
+    "wisard/Bellingham": "train",
+    "wisard/Carnation": "train",
+    "wisard/Everson": "train",
+    "wisard/FHL": "test",
+    "wisard/Hannegan": "train",
+    "wisard/Karen": "train",
+    "wisard/Mission": "train",
+    "wisard/MtErie": "train",
+    "wisard/SkookumCreek": "val",
+    "wisard/SuddenValley": "train"
   },
   "summary": {
     "train": {
-      "people_share": 0.673,
+      "people_share": 0.595,
       "datasets": {
         "kios": {
           "images": 2240,
@@ -37,11 +53,35 @@
             "ppl_3",
             "ppl_4"
           ]
+        },
+        "wisard": {
+          "images": 11987,
+          "people": 22660,
+          "groups": [
+            "Airfield",
+            "Bellingham",
+            "Carnation",
+            "Everson",
+            "Hannegan",
+            "Karen",
+            "Mission",
+            "MtErie",
+            "SuddenValley"
+          ]
+        },
+        "sard": {
+          "images": 1217,
+          "people": 3657,
+          "groups": [
+            "forest_road",
+            "meadow_pond",
+            "quarry"
+          ]
         }
       }
     },
     "val": {
-      "people_share": 0.162,
+      "people_share": 0.164,
       "datasets": {
         "kios": {
           "images": 257,
@@ -49,11 +89,18 @@
           "groups": [
             "people_0008"
           ]
+        },
+        "wisard": {
+          "images": 2803,
+          "people": 8683,
+          "groups": [
+            "SkookumCreek"
+          ]
         }
       }
     },
     "test": {
-      "people_share": 0.166,
+      "people_share": 0.242,
       "datasets": {
         "kios": {
           "images": 639,
@@ -61,6 +108,21 @@
           "groups": [
             "people_0007",
             "ppl"
+          ]
+        },
+        "wisard": {
+          "images": 11462,
+          "people": 14498,
+          "groups": [
+            "Baker",
+            "FHL"
+          ]
+        },
+        "sard": {
+          "images": 764,
+          "people": 2875,
+          "groups": [
+            "hillside"
           ]
         }
       }

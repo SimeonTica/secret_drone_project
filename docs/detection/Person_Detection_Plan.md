@@ -45,7 +45,7 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 | # | State | Done | Open |
 |---|---|---|---|
 | D0 | ✅ done | Conda env (PyTorch 2.5.1, CUDA 12.4), DEIM cloned, `detection/` skeleton, local MLflow, private GitHub repo | – |
-| D1 | 🟡 KIOS done | KIOS: converter (`data/convert.py`), split by group with tracked manifest (`data/split.py`, `configs/split_manifest.json`), 640 training tiles (`data/tile.py`) | **WiSARD:** browser download (Drive quota blocked the script); licence question emailed to afsl@uw.edu. **SARD:** IEEE DataPort "Standard" dataset = subscription; download link requested from Prof. Ivašić-Kos (Univ. Rijeka). Converters + re-split + re-tile once downloaded |
+| D1 | 🟡 KIOS done | KIOS: converter (`data/convert.py`), split by group with tracked manifest (`data/split.py`, `configs/split_manifest.json`), 640 training tiles (`data/tile.py`) | **WiSARD:** browser download (Drive quota blocked the script); licence question emailed to afsl@uw.edu. **SARD:** received free from the authors (Univ. Rijeka); converter done (`ConvertSard`: 4 scene groups, poses, Corr matched to clean frames). Re-split + re-tile with all datasets |
 | D2 | 🟡 built | Full-frame evaluation (`eval/evaluate.py`), visual report (`eval/report.py`), DEIM adapter (`models/dfine.py`), tests | First run on a real checkpoint |
 | D3 | 🟡 training | DEIM-D-FINE-S fine-tuned from COCO on KIOS tiles. Smoke test (2 epochs): val-tile AP50 0.40, AR50 0.71, AP 0.10 (all people "small"). 32-epoch run started 2026-11-05 (~32 h) | Full-frame numbers on KIOS test |
 | D4 | 🟡 started | Tiling for training and inference; edge-aware tile merging (`pipeline/merge.py`) | Compare edge-aware vs greedy merging, overlap, upscaled tiles on full frames |

@@ -13,6 +13,7 @@ Usage:
     python -m detection.data.convert kios            # data/raw/kios → data/coco/kios.json
     python -m detection.data.convert kios --src data/raw/kios --out data/coco
     python -m detection.data.convert wisard          # → data/coco/wisard_visible.json + wisard_thermal.json
+    python -m detection.data.convert sard            # → data/coco/sard.json + sard_corr.json
 """
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
@@ -33,6 +34,8 @@ class Image(BaseModel):
     split_orig: Literal["train", "valid", "test"] | None = None
     modality: Literal["visible", "thermal"]
     camera: str | None = None
+    corruption: str | None = None       # SARD Corr: fog / frost / snow / motion_blur / mixed
+    source: str | None = None           # SARD Corr: file_name of the clean frame it was made from
 
 class Annotation(BaseModel):
     id: int
@@ -42,6 +45,7 @@ class Annotation(BaseModel):
     area: float | None = None
     iscrowd: Literal[0, 1] = 0
     pose: str | None = None
+    truncated: bool | None = None       # SARD: partly hidden or cut by the frame edge
 
     @field_validator("bbox")
     @classmethod
@@ -319,9 +323,164 @@ class ConvertWiSARD(ConvertDataset):
                 if v["count_txt"] and (v["count_txt"]["people"], v["count_txt"]["images"]) != (v["people"], v["images"])}
 
 
+class ConvertSard(ConvertDataset):
+    """SARD (Univ. of Rijeka, IEEE DataPort) plus its Corr extension.
+
+    Layout:
+      SARD/gss<N>.jpg + gss<N>.xml     1,981 frames (1920×1080), Pascal VOC, every frame has people
+      Corr/train_corr/<NNNN>.jpg       mixed corruptions, labels in Corr/train_labels.csv
+      Corr/{fog,frost,snow,motion_blur}/<NNNN>.jpg   the same 714 frames per corruption,
+                                       labels in Corr/val_labels.csv
+
+    - Pose comes from the VOC <name> (stands, laying_down, Walking, seated, Running,
+      not_defined), normalised to standing / lying / walking / sitting / running / not_defined.
+      <truncated> is kept: partly hidden people (rocks, benches, branches) or cut by the edge.
+    - group = SCENE, from the frame number (SCENES). The frames come from ~35 min of footage
+      over one site, sampled seconds apart; the drone pans continuously between some scenes,
+      so a few frames at a boundary look alike. Cuts are placed where the view changes most.
+    - Corr images are re-numbered SARD frames: each is matched to its clean frame by its exact
+      set of boxes (all match, uniquely), and takes that frame's group, poses and flags, so a
+      corrupted copy never lands in a different split from its original. Corr's own
+      train/val (odd/even frames) is a frame-by-frame split and is ignored.
+    - Clean frames go to `sard.json`; Corr to `sard_corr.json` (optional: `train_corr` as extra
+      training data, the four single-corruption folders as a robustness test).
+    - `train_labels.csv` lists 141 images missing from `train_corr/`; they are skipped (reported).
+    """
+
+    # (first frame number, scene); each scene runs until the next one starts
+    SCENES = [(1, "quarry"), (288, "meadow_pond"), (1108, "forest_road"), (1337, "hillside")]
+    POSES = {"stands": "standing", "standing": "standing", "laying_down": "lying", "lying": "lying",
+             "walking": "walking", "seated": "sitting", "sitting": "sitting", "running": "running",
+             "not_defined": "not_defined", "not-defined": "not_defined"}
+    CORR_FOLDERS = {"train_corr": ("train_labels.csv", "mixed"), "fog": ("val_labels.csv", "fog"),
+                    "frost": ("val_labels.csv", "frost"), "snow": ("val_labels.csv", "snow"),
+                    "motion_blur": ("val_labels.csv", "motion_blur")}
+
+    def __init__(self):
+        super().__init__()
+        self.report: dict[str, dict] = {}
+
+    @classmethod
+    def scene_of(cls, frame: int) -> str:
+        if frame < cls.SCENES[0][0]:
+            raise ValueError(f"frame number {frame} before the first scene")
+        return [name for start, name in cls.SCENES if frame >= start][-1]
+
+    @classmethod
+    def pose_of(cls, name: str) -> str:
+        pose = cls.POSES.get(name.strip().lower())
+        if pose is None:
+            raise ValueError(f"unknown SARD class {name!r}")
+        return pose
+
+    @staticmethod
+    def frame_number(stem: str) -> int:
+        m = re.fullmatch(r"gss(\d+)", stem)
+        if m is None:
+            raise ValueError(f"unexpected SARD file name: {stem!r}")
+        return int(m[1])
+
+    @staticmethod
+    def box_key(boxes) -> tuple:
+        """Order-independent key of a frame's boxes (pixel xyxy), to match Corr images to frames."""
+        return tuple(sorted(tuple(int(round(v)) for v in b) for b in boxes))
+
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        import csv
+        from collections import defaultdict
+
+        self.images, self.annotations, self.report = [], [], {}
+        dataset_dir = os.path.basename(os.path.normpath(src_dir))      # "sard"
+        sard_dir = os.path.join(src_dir, "SARD")
+
+        # 1. clean frames
+        frames = {}            # file_name → {"image": Image kwargs, "objects": [(xyxy, pose, truncated)]}
+        files = os.listdir(sard_dir)
+        jpgs = {os.path.splitext(f)[0] for f in files if f.lower().endswith(".jpg")}
+        xmls = sorted((os.path.splitext(f)[0] for f in files if f.lower().endswith(".xml")),
+                      key=self.frame_number)
+        if set(xmls) - jpgs:
+            raise FileNotFoundError(f"SARD labels without an image: {sorted(set(xmls) - jpgs)[:5]}")
+        # every labelled SARD frame has people, so a missing label means "not annotated", not
+        # "empty": such images are skipped (gss806 and gss1128 in the downloaded copy)
+        unlabelled = sorted(jpgs - set(xmls), key=self.frame_number)
+        for stem in xmls:
+            root = ET.parse(os.path.join(sard_dir, stem + ".xml")).getroot()
+            with PILImage.open(os.path.join(sard_dir, stem + ".jpg")) as im:
+                width, height = im.size
+            if (width, height) != (int(root.findtext("size/width")), int(root.findtext("size/height"))):
+                raise ValueError(f"{stem}: XML size differs from the image size {width}x{height}")
+            objects = []
+            for obj in root.iter("object"):
+                b = obj.find("bndbox")
+                xyxy = [float(b.findtext(k)) for k in ("xmin", "ymin", "xmax", "ymax")]
+                objects.append((xyxy, self.pose_of(obj.findtext("name")), obj.findtext("truncated") == "1"))
+            file_name = f"{dataset_dir}/SARD/{stem}.jpg"
+            frames[file_name] = {"image": dict(file_name=file_name, width=width, height=height, dataset="sard",
+                                               group=self.scene_of(self.frame_number(stem)), modality="visible"),
+                                 "objects": objects}
+
+        # 2. Corr images → their clean frame, by exact box set
+        by_boxes = defaultdict(list)
+        for file_name, f in frames.items():
+            by_boxes[self.box_key(o[0] for o in f["objects"])].append(file_name)
+        corr = []              # (Image kwargs, source frame file_name)
+        for folder, (csv_name, corruption) in self.CORR_FOLDERS.items():
+            folder_path = os.path.join(src_dir, "Corr", folder)
+            if not os.path.isdir(folder_path):
+                continue
+            rows = defaultdict(list)
+            with open(os.path.join(src_dir, "Corr", csv_name), encoding="utf-8", newline="") as fh:
+                for r in csv.DictReader(fh):
+                    rows[r["filename"]].append([float(r[k]) for k in ("xmin", "ymin", "xmax", "ymax")])
+            present = set(os.listdir(folder_path))
+            unlisted = sorted(present - set(rows))
+            if unlisted:
+                raise ValueError(f"Corr/{folder}: {len(unlisted)} images not in {csv_name}, e.g. {unlisted[0]}")
+            missing = 0
+            for name in sorted(rows):
+                if name not in present:
+                    missing += 1
+                    continue
+                sources = by_boxes.get(self.box_key(rows[name]), [])
+                if len(sources) != 1:
+                    raise ValueError(f"Corr/{folder}/{name}: matches {len(sources)} SARD frames (expected 1)")
+                src = frames[sources[0]]["image"]
+                corr.append((dict(src, file_name=f"{dataset_dir}/Corr/{folder}/{name}", corruption=corruption,
+                                  source=src["file_name"]), sources[0]))
+            self.report[f"Corr/{folder}"] = {"images": len(rows) - missing, "missing_files": missing}
+
+        # 3. write
+        os.makedirs(out_json_dir, exist_ok=True)
+        written = []
+        for out_name, items in [("sard.json", [(f["image"], fn) for fn, f in frames.items()]),
+                                ("sard_corr.json", corr)]:
+            if not items:
+                continue
+            images, annotations = [], []
+            for image_kwargs, source in items:
+                image_id = len(images)
+                images.append(Image(id=image_id, **image_kwargs))
+                for (x1, y1, x2, y2), pose, truncated in frames[source]["objects"]:
+                    bbox = [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]
+                    annotations.append(Annotation(id=len(annotations), image_id=image_id, bbox=bbox,
+                                                  area=round(bbox[2] * bbox[3], 2), pose=pose, truncated=truncated))
+            dataset = CocoDataset(images=images, annotations=annotations, categories=self.categories)
+            path = os.path.join(out_json_dir, out_name)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(dataset.model_dump_json(indent=4))
+            self.images += images
+            self.annotations += annotations
+            written.append((path, len(images), len(annotations)))
+        self.report["SARD"] = {"images": len(frames), "skipped_without_label": unlabelled, "scenes": dict(sorted(
+            {g: sum(f["image"]["group"] == g for f in frames.values()) for _, g in self.SCENES}.items()))}
+        return written
+
+
 CONVERTERS: dict[str, type[ConvertDataset]] = {
     "kios": ConvertKios,
     "wisard": ConvertWiSARD,
+    "sard": ConvertSard,
 }
 
 
@@ -340,7 +499,10 @@ def main() -> None:
     for path, n_images, n_boxes in converter.convert_to_coco(src, args.out):
         print(f"{path}: {n_images} images, {n_boxes} boxes")
     report = getattr(converter, "report", {})
-    if report:
+    if isinstance(converter, ConvertSard):
+        for part, v in report.items():
+            print(f"  {part}: {v}")
+    elif report:
         unlabelled = sum(v["without_label_file"] for v in report.values())
         outside = sum(v["boxes_outside_image"] for v in report.values())
         print(f"images without a label file (kept, empty): {unlabelled} | boxes entirely outside the image (dropped): {outside}")

@@ -104,10 +104,12 @@ Images and labels are **not in git** (size and licences). Download each dataset 
 | Dataset | Licence | Download | Expected layout |
 |---|---|---|---|
 | KIOS Small Object Aerial Person Detection | CC BY 4.0 | [Zenodo 7740081](https://zenodo.org/records/7740081): `Images.zip`, `Annotations.zip`, `labels.txt` | `data/raw/kios/Images/{Train,Valid,Test}/`, `data/raw/kios/Annotations/VOC/...` |
+| SARD (+ Corr) | CC BY 4.0 | IEEE DataPort (subscription), or ask the authors (Univ. of Rijeka) | `data/raw/sard/SARD/gss<N>.{jpg,xml}` + CSVs, `data/raw/sard/Corr/{train_corr,fog,frost,snow,motion_blur}/` + `train_labels.csv`, `val_labels.csv` |
 
 ```powershell
 # 1. raw dataset -> one COCO file per dataset (fixes KIOS's broken file names and image sizes)
 python -m detection.data.convert kios                      # -> data/coco/kios.json
+python -m detection.data.convert sard                      # -> data/coco/sard.json (+ sard_corr.json: corrupted copies)
 
 # 2. train / val / test by group (flight / video), never by frame
 python -m detection.data.split data/coco/kios.json --out data/splits
@@ -118,6 +120,8 @@ python -m detection.data.split data/coco/kios.json --out data/splits
 python -m detection.data.tile data/splits/train.json data/splits/val.json --image-dir data/raw --out data/tiles
 ```
 Result for KIOS: 16,902 train tiles and 2,056 val tiles (3.4 GB) in `data/tiles/`, 639 full test frames in `data/splits/test.json`.
+
+**SARD notes:** 1,981 labelled frames (6,532 people, each with a pose: standing / lying / walking / sitting / running / not_defined, and a `truncated` flag for partly hidden people); `gss806` and `gss1128` have no labels and are skipped. Groups are 4 scenes of the same site, from the frame number: `quarry` (1–283), `meadow_pond` (288–1107), `forest_road` (1108–1336), `hillside` (1337–2104). With only 4 groups the automatic split left 34 lying people in test, so the manifest was set by hand: `hillside` → test (2,875 people, 614 lying, tall-grass camouflage), the other three → train, no SARD in val. Split command for all visible data: `python -m detection.data.split data/coco/kios.json data/coco/wisard_visible.json data/coco/sard.json --out data/splits`. `sard_corr.json` holds the Corr images (fog, frost, snow, motion blur, and `train_corr` = mixed); each is matched to its clean frame by its boxes and takes that frame's group, so it always lands in the same split. Pass `sard_corr.json` to the split only if you want corrupted images in training; Corr's snow is simulated, not real snowy terrain.
 
 ## Training (DEIM-D-FINE-S)
 1. Download the COCO-pretrained checkpoint `deim_dfine_hgnetv2_s_coco_120e.pth` (DEIM README, "S" row, [ckpt link](https://drive.google.com/file/d/1tB8gVJNrfb6dhFvoHJECKOF5VpkthhfC/view?usp=drive_link)) into `weights/` (git-ignored by extension).

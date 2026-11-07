@@ -121,3 +121,81 @@ def test_wisard_rejects_other_classes(tmp_path):
     label.write_text("1 0.5 0.5 0.1 0.1")
     with pytest.raises(ValueError, match="unexpected class"):
         ConvertWiSARD().convert_to_coco(str(root), str(tmp_path / "out"))
+
+
+# ---------------------------------------------------------------- SARD
+from detection.data.convert import ConvertSard
+
+SARD_VOC = """<annotation><filename>{stem}.jpg</filename>
+<size><width>1920</width><height>1080</height><depth>3</depth></size>
+{objects}</annotation>"""
+SARD_OBJ = ("<object><name>{}</name><truncated>{}</truncated><difficult>0</difficult>"
+            "<bndbox><xmin>{}</xmin><ymin>{}</ymin><xmax>{}</xmax><ymax>{}</ymax></bndbox></object>")
+
+
+@pytest.mark.parametrize("frame, scene", [(1, "quarry"), (283, "quarry"), (288, "meadow_pond"),
+                                          (1107, "meadow_pond"), (1108, "forest_road"), (1337, "hillside"), (2104, "hillside")])
+def test_sard_scene_from_frame_number(frame, scene):
+    assert ConvertSard.scene_of(frame) == scene
+
+
+def test_sard_pose_names():
+    assert [ConvertSard.pose_of(n) for n in ("stands", "laying_down", "Walking", "seated", "Running", "not_defined", "Not-defined")] == \
+        ["standing", "lying", "walking", "sitting", "running", "not_defined", "not_defined"]
+    with pytest.raises(ValueError):
+        ConvertSard.pose_of("dog")
+
+
+def make_sard(tmp_path):
+    root = tmp_path / "sard"
+    (root / "SARD").mkdir(parents=True)
+    frames = {"gss5": [("stands", 0, (10, 20, 30, 60)), ("laying_down", 1, (100, 100, 160, 120))],
+              "gss1200": [("Walking", 0, (500, 500, 520, 540))]}
+    for stem, objs in frames.items():
+        Image.new("RGB", (1920, 1080)).save(root / "SARD" / f"{stem}.jpg")
+        (root / "SARD" / f"{stem}.xml").write_text(SARD_VOC.format(stem=stem, objects="".join(
+            SARD_OBJ.format(n, t, *b) for n, t, b in objs)))
+    Image.new("RGB", (1920, 1080)).save(root / "SARD" / "gss806.jpg")          # image without a label: skipped
+    for folder in ("train_corr", "snow"):
+        (root / "Corr" / folder).mkdir(parents=True)
+    Image.new("RGB", (1920, 1080)).save(root / "Corr" / "train_corr" / "0001.jpg")
+    Image.new("RGB", (1920, 1080)).save(root / "Corr" / "snow" / "0001.jpg")
+    head = "filename,width,height,class,xmin,ymin,xmax,ymax\n"
+    # rows in another order than the XML; 0002.jpg is listed but its image is missing
+    (root / "Corr" / "train_labels.csv").write_text(head + "0001.jpg,1920,1080,Lying,100,100,160,120\n"
+                                                    "0001.jpg,1920,1080,Standing,10,20,30,60\n"
+                                                    "0002.jpg,1920,1080,Walking,500,500,520,540\n")
+    (root / "Corr" / "val_labels.csv").write_text(head + "0001.jpg,1920,1080,Walking,500,500,520,540\n")
+    return root
+
+
+def test_sard_conversion(tmp_path):
+    conv = ConvertSard()
+    written = conv.convert_to_coco(str(make_sard(tmp_path)), str(tmp_path / "out"))
+    assert sorted((p.split("\\")[-1].split("/")[-1], n, a) for p, n, a in written) == [
+        ("sard.json", 2, 3), ("sard_corr.json", 2, 3)]
+
+    d = json.loads((tmp_path / "out" / "sard.json").read_text())
+    assert all((tmp_path / i["file_name"]).exists() for i in d["images"])
+    img = {i["file_name"]: i for i in d["images"]}
+    assert img["sard/SARD/gss5.jpg"]["group"] == "quarry" and img["sard/SARD/gss1200.jpg"]["group"] == "forest_road"
+    anns = sorted((a["bbox"], a["pose"], a["truncated"]) for a in d["annotations"])
+    assert anns == [([10, 20, 20, 40], "standing", False), ([100, 100, 60, 20], "lying", True),
+                    ([500, 500, 20, 40], "walking", False)]
+    assert conv.report["SARD"]["skipped_without_label"] == ["gss806"]
+
+    c = json.loads((tmp_path / "out" / "sard_corr.json").read_text())
+    corr = {i["file_name"]: i for i in c["images"]}
+    mixed, snow = corr["sard/Corr/train_corr/0001.jpg"], corr["sard/Corr/snow/0001.jpg"]
+    assert (mixed["source"], mixed["group"], mixed["corruption"]) == ("sard/SARD/gss5.jpg", "quarry", "mixed")
+    assert (snow["source"], snow["group"], snow["corruption"]) == ("sard/SARD/gss1200.jpg", "forest_road", "snow")
+    assert sorted(a["pose"] for a in c["annotations"] if a["image_id"] == mixed["id"]) == ["lying", "standing"]  # from the XML
+    assert conv.report["Corr/train_corr"] == {"images": 1, "missing_files": 1}
+
+
+def test_sard_corr_must_match_one_frame(tmp_path):
+    root = make_sard(tmp_path)
+    (root / "Corr" / "val_labels.csv").write_text("filename,width,height,class,xmin,ymin,xmax,ymax\n"
+                                                  "0001.jpg,1920,1080,Walking,501,500,520,540\n")   # 1 px off
+    with pytest.raises(ValueError, match="matches 0 SARD frames"):
+        ConvertSard().convert_to_coco(str(root), str(tmp_path / "out"))
