@@ -110,7 +110,7 @@ Images and labels are **not in git** (size and licences). Download each dataset 
 | SARD (+ Corr) | CC BY 4.0 | IEEE DataPort (subscription), or ask the authors (Univ. of Rijeka) | `data/raw/sard/SARD/gss<N>.{jpg,xml}` + CSVs, `data/raw/sard/Corr/{train_corr,fog,frost,snow,motion_blur}/` + `train_labels.csv`, `val_labels.csv` |
 | WiSARD (visible + thermal) | MIT (confirming it covers the data) | Google Drive (see the WiSARD paper) | `data/raw/wisard/<yymmdd>_<Location>_<Camera>_<VIS\|IR>[_n]/` with YOLO `.txt` next to each image |
 | HERIDAL (Aalto VOC version) | CC BY 3.0 | [Zenodo 5662351](https://zenodo.org/records/5662351): `heridal_keras_retinanet_voc.zip` (8.3 GB) | `data/raw/heridal/{Annotations,JPEGImages}/<train\|test>_<LOC>_<NNNN>.{xml,jpg}` |
-| NOMAD (thinned) | CC BY 4.0 | Google Drive ([GitHub](https://github.com/ArtRuss/NOMAD)): `annotations/` folder by hand, frames with `python scripts/download_nomad.py` | `data/raw/nomad/annotations/*.json`, `data/raw/nomad/images/<Actor>/<Actor>_a<alt>/*.jpg` |
+| NOMAD (thinned) | CC BY 4.0 | Google Drive ([GitHub](https://github.com/ArtRuss/NOMAD)): `annotations/` folder plus a thinned set of frames (7 evenly spaced frames per actor × altitude, 1 at 10 m; ~2,900 frames), downloaded by hand | `data/raw/nomad/annotations/*.json`, `data/raw/nomad/images/<Actor>/<Actor>_a<alt>/*.jpg` |
 | AIResQ (thermal) | CC BY 4.0 on Zenodo, but "research only" in its terms (ask before commercial use) | [Zenodo 19677785](https://zenodo.org/records/19677785) (7.0 GB) + benchmark [17405074](https://zenodo.org/records/17405074) (1.6 GB); the zips are ZIP64: extract with Python's `zipfile` or 7-Zip (old `unzip` fails) | `data/raw/airesq/AIResQ/{images,labels}/`, `labels.json`, `metadata.json`; `data/raw/airesq_bench/Benchmark/{images,labels}/` |
 
 ```powershell
@@ -131,7 +131,6 @@ Result for KIOS: 16,902 train tiles and 2,056 val tiles (3.4 GB) in `data/tiles/
 **Adding HERIDAL and NOMAD (2026-11-08)** without touching the existing tiles: split everything into `data/splits_v2` (the old datasets keep their groups, so their tiles stay valid), cut out the new dataset, tile only that, merge the lists.
 ```powershell
 python -m detection.data.convert heridal                   # 1,647 photos, 3,229 people (37 images without XML skipped)
-python scripts/download_nomad.py                          # 3 frames per actor x altitude (1 at 10 m), resumable
 python -m detection.data.convert nomad                     # only frames on disk
 python -m detection.data.split data/coco/kios.json data/coco/wisard_visible.json data/coco/sard.json data/coco/heridal.json data/coco/nomad.json --out data/splits_v2
 # per new dataset: <split>_heridal.json / <split>_nomad.json = data/splits_v2/<split>.json filtered on "dataset", then

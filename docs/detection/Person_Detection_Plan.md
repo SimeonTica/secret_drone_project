@@ -53,7 +53,7 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 ### Status update 2026-11-08
 | # | State | Done | Open |
 |---|---|---|---|
-| D1 | 🟡 5 visible datasets | KIOS, WiSARD (visible + thermal), SARD, **HERIDAL** (`ConvertHeridal`), **NOMAD** (`ConvertNomad`, thinned download `scripts/download_nomad.py`); all split by location (`split_manifest.json`: old datasets unchanged); `data/balance.py` builds training mixes (per-dataset tile counts, scenes can be left out) | **AIResQ** (thermal) converter; more NOMAD frames (7 per sequence instead of 3); thermal back into training |
+| D1 | 🟡 5 visible datasets | KIOS, WiSARD (visible + thermal), SARD, **HERIDAL** (`ConvertHeridal`), **NOMAD** (`ConvertNomad`, thinned: 7 frames per actor × altitude); all split by location (`split_manifest.json`: old datasets unchanged); `data/balance.py` builds training mixes (per-dataset tile counts, scenes can be left out) | 2026-11-08 later: AIResQ converted, NOMAD at 7 frames per sequence, thermal back in (see README) |
 | D2 | ✅ used | Full-frame evaluation on 5 test sets (KIOS, WiSARD every 8th frame, SARD, HERIDAL, NOMAD) | False alarms per km² (needs altitude per frame) |
 | D3/D4 | 🟡 2-epoch tests | Seven short tests from the same start checkpoint (see findings) | Long run with HERIDAL + NOMAD |
 
