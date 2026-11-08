@@ -39,6 +39,25 @@ def tile_grid(width: int, height: int, size: int, overlap: float) -> list[Tile]:
     ]
 
 
+THERMAL_WIDTH = 2048
+"""Thermal frames are processed as if upscaled to this width (2026-11-08). Thermal cameras are
+~640 px wide, so people are often ~10 px: too small for the model. AIResQ's labelled images are
+640-px thermal upscaled ~3.2× to 2048, so training and the drone use that scale for all thermal
+frames. Implemented with smaller source tiles resized to the model input (no full-frame copy)."""
+
+
+def tile_src_for(width: int, out_size: int, modality: str | None, thermal_width: int | None) -> int:
+    """Source tile side for one frame: `out_size` (no scaling), except for thermal frames
+    narrower than `thermal_width`, which get proportionally smaller tiles (= upscaled).
+
+    >>> tile_src_for(640, 640, "thermal", 2048)   # 640-px thermal camera -> 3.2x
+    200
+    """
+    if modality != "thermal" or not thermal_width or width >= thermal_width:
+        return out_size
+    return max(1, round(out_size * width / thermal_width))
+
+
 def make_tiles(
     frame: np.ndarray, tile_src: int, overlap: float, out_size: int | None = None
 ) -> tuple[np.ndarray, list[Tile]]:

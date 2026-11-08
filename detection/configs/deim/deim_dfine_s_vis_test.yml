@@ -1,0 +1,34 @@
+# 2-epoch test: is the thermal (IR) training data what makes val AP drop?
+#
+# deim_dfine_s_all_gpu_lowlr.yml started from a checkpoint at val AP 0.218 and fell to 0.203 after
+# epoch 0, although epoch 0 is the warm-up (LR rising from 0 to 5e-5, no augmentation). So the
+# drop comes from the training data, not the LR. Suspect: train_all.json mixes 16,334 thermal
+# tiles into the 87,685 visible ones, while val.json is visible only.
+#
+# This config = deim_dfine_s_all_gpu_lowlr.yml epochs 0-1 (same start, warm-up, LR, no
+# augmentation), trained on train.json (visible only). Compare with the low-LR run:
+#   epoch 0: 0.203   epoch 1: 0.207   (start: 0.218)
+# Clearly above those (≈ 0.218 or better): the IR tiles are the problem.
+# The same: IR is not it; next suspect is the visible training data itself.
+#
+# 87,685 tiles / 32 = 2,740 steps per epoch, ~2 x 20 min + 2 x 3 min val on an RTX 5090.
+#
+# RunPod (/workspace/Drone_Secret_Project), needs data/tiles_all/train.json on the pod:
+#   tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_vis_test.yml INIT=outputs/deim_dfine_s_all_gpu/best_stg1.pth bash scripts/pod_train.sh'
+
+__include__: [
+  './deim_dfine_s_all_gpu_lowlr.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_vis_test
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train.json   # visible only (no images/train_ir)
+  collate_fn:
+    stop_epoch: 2                     # = epoches: last.pth and best_stg1.pth are saved each epoch
+
+epoches: 2
+flat_epoch: 2                         # warm-up (2,000 steps), then flat LR to the end
+no_aug_epoch: 0
+# augmentation policy stays at epoch [2, 14, 20]: it never starts, as in low-LR epochs 0-1

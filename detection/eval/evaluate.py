@@ -32,7 +32,7 @@ import numpy as np
 
 from detection.models.base import Detector
 from detection.pipeline.detect import detect_frame
-from detection.pipeline.tiler import tile_grid
+from detection.pipeline.tiler import THERMAL_WIDTH, tile_grid, tile_src_for
 
 SIZE_BINS = [(0, 10), (10, 20), (20, 40), (40, float("inf"))]
 
@@ -124,6 +124,7 @@ def evaluate(
     batch_size: int = 8,
     limit: int | None = None,
     merge_mode: str = "edge_aware",
+    thermal_width: int | None = THERMAL_WIDTH,
 ) -> dict:
     """Evaluate a detector on full frames of a COCO split (e.g. data/splits/test.json).
 
@@ -147,10 +148,11 @@ def evaluate(
             raise FileNotFoundError(Path(image_dir) / img["file_name"])
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         t0 = time.perf_counter()
-        dets = detect_frame(rgb, detector, tile_src=tile_src, overlap=overlap, det_thr=det_thr,
+        src = tile_src or tile_src_for(rgb.shape[1], detector.input_size, img.get("modality"), thermal_width)
+        dets = detect_frame(rgb, detector, tile_src=src, overlap=overlap, det_thr=det_thr,
                             ios_thr=ios_thr, batch_size=batch_size, merge_mode=merge_mode)
         seconds += time.perf_counter() - t0
-        n_tiles += len(tile_grid(rgb.shape[1], rgb.shape[0], tile_src or detector.input_size, overlap))
+        n_tiles += len(tile_grid(rgb.shape[1], rgb.shape[0], src, overlap))
         gt = np.array(gts[img["id"]], np.float32).reshape(-1, 4)
         frames.append({"image": img, "gt": gt, "boxes": dets.boxes, "scores": dets.scores})
         if (k + 1) % 50 == 0:
@@ -160,7 +162,8 @@ def evaluate(
         "frames": len(frames),
         "people": int(sum(len(f["gt"]) for f in frames)),
         "settings": {"tile_src": tile_src or detector.input_size, "overlap": overlap, "ios_thr": ios_thr,
-                     "merge_mode": merge_mode, "det_thr": det_thr, "iou_thr": iou_thr},
+                     "merge_mode": merge_mode, "det_thr": det_thr, "iou_thr": iou_thr,
+                     "thermal_width": thermal_width},
         "seconds_per_frame": seconds / max(len(frames), 1),
         "tiles_per_frame": n_tiles / max(len(frames), 1),
     }
@@ -245,6 +248,8 @@ def main() -> None:
     p.add_argument("--out", required=True, help="folder for summary.json and frames.json")
     p.add_argument("--tile-src", type=int, default=None)
     p.add_argument("--overlap", type=float, default=0.2)
+    p.add_argument("--thermal-width", type=int, default=THERMAL_WIDTH,
+                   help="thermal frames are upscaled to this width like the training tiles (0 = off)")
     p.add_argument("--ios-thr", type=float, default=0.6)
     p.add_argument("--iou-thr", type=float, default=0.3)
     p.add_argument("--merge", choices=["edge_aware", "greedy"], default="edge_aware")
@@ -258,7 +263,7 @@ def main() -> None:
     detector = DFineDetector(args.config, args.checkpoint, device=args.device)
     result = evaluate(detector, args.data, args.image_dir, tile_src=args.tile_src, overlap=args.overlap,
                       ios_thr=args.ios_thr, iou_thr=args.iou_thr, batch_size=args.batch_size, limit=args.limit,
-                      merge_mode=args.merge)
+                      merge_mode=args.merge, thermal_width=args.thermal_width or None)
     save(result, args.out)
     print_summary(result["summary"])
     print(f"\nsaved to {args.out}")

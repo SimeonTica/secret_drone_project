@@ -10,7 +10,7 @@ import numpy as np
 
 from detection.models.base import Detections, Detector
 from detection.pipeline.merge import merge, touches_inner_edge
-from detection.pipeline.tiler import make_tiles, to_frame_coords
+from detection.pipeline.tiler import THERMAL_WIDTH, make_tiles, tile_src_for, to_frame_coords
 
 
 def detect_frame(
@@ -22,6 +22,8 @@ def detect_frame(
     ios_thr: float = 0.6,
     batch_size: int = 16,
     merge_mode: Literal["edge_aware", "greedy"] = "edge_aware",
+    modality: str | None = None,
+    thermal_width: int | None = THERMAL_WIDTH,
 ) -> Detections:
     """Detect people in one full-resolution frame.
 
@@ -36,10 +38,14 @@ def detect_frame(
         batch_size: tiles per model call (match the TensorRT engine batch).
         merge_mode: "edge_aware" prefers complete boxes over boxes cut by an inner tile
             edge (see merge.py); "greedy" is plain score-ordered suppression.
+        modality: "thermal" frames narrower than `thermal_width` are upscaled to it (smaller
+            source tiles), like the training tiles (tiler.THERMAL_WIDTH). An explicit
+            `tile_src` wins. None or 0 disables it.
     """
     h, w = frame.shape[:2]
     out_size = detector.input_size
-    tiles, positions = make_tiles(frame, tile_src or out_size, overlap, out_size)
+    tile_src = tile_src or tile_src_for(w, out_size, modality, thermal_width)
+    tiles, positions = make_tiles(frame, tile_src, overlap, out_size)
 
     boxes, scores, edges = [], [], []
     for start in range(0, len(tiles), batch_size):

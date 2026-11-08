@@ -6,6 +6,40 @@
     0.15
   ],
   "assignments": {
+    "airesq/BurgHohenfreyberg": "train",
+    "airesq/Fuessen_Schwansee": "train",
+    "airesq/Fuessen_Tegelbergbahn": "train",
+    "airesq/GarmischPartenkirchen_Zugspitzbahn": "train",
+    "airesq/Hochgrat": "test",
+    "airesq/Holzgau": "test",
+    "airesq/Immenstadt_Mittagbahn": "val",
+    "airesq/Niedersonthofen": "train",
+    "airesq/Oberstdorf_Fellhornbahn": "train",
+    "airesq/Oberstdorf_Gaisalpsee": "train",
+    "airesq/Oberstdorf_KemptenerHuette": "train",
+    "airesq/Oberstdorf_Nebelhorn": "train",
+    "airesq/Rettenberg_Gruentenbahn": "train",
+    "airesq/Reuterwanne": "train",
+    "airesq/Reutte_Skywalk": "train",
+    "airesq/Scheidegg_Skywalk": "val",
+    "airesq/Wertachtal": "test",
+    "heridal/BLA": "train",
+    "heridal/BLI": "train",
+    "heridal/BRA": "train",
+    "heridal/BRK": "test",
+    "heridal/BRS": "val",
+    "heridal/CAB": "val",
+    "heridal/CAP": "train",
+    "heridal/GOR": "test",
+    "heridal/GRO": "train",
+    "heridal/JAS": "train",
+    "heridal/MED": "val",
+    "heridal/MOB": "train",
+    "heridal/RAK": "train",
+    "heridal/SB": "train",
+    "heridal/TRS": "train",
+    "heridal/VRD": "train",
+    "heridal/ZRI": "train",
     "kios/people_0007": "test",
     "kios/people_0008": "val",
     "kios/people_0042": "train",
@@ -18,6 +52,14 @@
     "kios/ppl_2": "train",
     "kios/ppl_3": "train",
     "kios/ppl_4": "train",
+    "nomad/Farm": "test",
+    "nomad/Field": "train",
+    "nomad/Forest": "test",
+    "nomad/GolfCourse": "train",
+    "nomad/Lake": "train",
+    "nomad/Paintball": "val",
+    "nomad/Quarry": "train",
+    "nomad/School": "train",
     "sard/forest_road": "train",
     "sard/hillside": "test",
     "sard/meadow_pond": "train",
@@ -37,7 +79,7 @@
   },
   "summary": {
     "train": {
-      "people_share": 0.595,
+      "people_share": 0.621,
       "datasets": {
         "kios": {
           "images": 2240,
@@ -77,11 +119,58 @@
             "meadow_pond",
             "quarry"
           ]
+        },
+        "heridal": {
+          "images": 1028,
+          "people": 2217,
+          "groups": [
+            "BLA",
+            "BLI",
+            "BRA",
+            "CAP",
+            "GRO",
+            "JAS",
+            "MOB",
+            "RAK",
+            "SB",
+            "TRS",
+            "VRD",
+            "ZRI"
+          ]
+        },
+        "nomad": {
+          "images": 1653,
+          "people": 1705,
+          "groups": [
+            "Field",
+            "GolfCourse",
+            "Lake",
+            "Quarry",
+            "School"
+          ]
+        },
+        "airesq": {
+          "images": 7597,
+          "people": 13853,
+          "groups": [
+            "BurgHohenfreyberg",
+            "Fuessen_Schwansee",
+            "Fuessen_Tegelbergbahn",
+            "GarmischPartenkirchen_Zugspitzbahn",
+            "Niedersonthofen",
+            "Oberstdorf_Fellhornbahn",
+            "Oberstdorf_Gaisalpsee",
+            "Oberstdorf_KemptenerHuette",
+            "Oberstdorf_Nebelhorn",
+            "Rettenberg_Gruentenbahn",
+            "Reuterwanne",
+            "Reutte_Skywalk"
+          ]
         }
       }
     },
     "val": {
-      "people_share": 0.164,
+      "people_share": 0.154,
       "datasets": {
         "kios": {
           "images": 257,
@@ -96,11 +185,35 @@
           "groups": [
             "SkookumCreek"
           ]
+        },
+        "heridal": {
+          "images": 231,
+          "people": 495,
+          "groups": [
+            "BRS",
+            "CAB",
+            "MED"
+          ]
+        },
+        "nomad": {
+          "images": 783,
+          "people": 783,
+          "groups": [
+            "Paintball"
+          ]
+        },
+        "airesq": {
+          "images": 953,
+          "people": 1342,
+          "groups": [
+            "Immenstadt_Mittagbahn",
+            "Scheidegg_Skywalk"
+          ]
         }
       }
     },
     "test": {
-      "people_share": 0.242,
+      "people_share": 0.224,
       "datasets": {
         "kios": {
           "images": 639,
@@ -123,6 +236,31 @@
           "people": 2875,
           "groups": [
             "hillside"
+          ]
+        },
+        "heridal": {
+          "images": 388,
+          "people": 517,
+          "groups": [
+            "BRK",
+            "GOR"
+          ]
+        },
+        "nomad": {
+          "images": 464,
+          "people": 467,
+          "groups": [
+            "Farm",
+            "Forest"
+          ]
+        },
+        "airesq": {
+          "images": 1238,
+          "people": 2355,
+          "groups": [
+            "Hochgrat",
+            "Holzgau",
+            "Wertachtal"
           ]
         }
       }

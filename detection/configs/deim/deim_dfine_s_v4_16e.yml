@@ -1,0 +1,62 @@
+# Long run (2026-11-08): all 5 visible datasets + thermal (WiSARD IR, AIResQ), 16 epochs,
+# realistic augmentation from the first epoch.
+#
+# Data (data/tiles_all/train_mix_v4.json, built with detection.data.balance, tiles per epoch):
+#   visible: wisard 60k, sard 25k, kios 8k (crowd scenes out), heridal 2x, nomad 2x
+#            (NOMAD now 7 frames per actor x altitude)
+#   thermal: airesq 1x, wisard IR (dataset "wisard", modality thermal; see the README command)
+#   Thermal tiles are upscaled to a 2048-px-wide frame (tiler.THERMAL_WIDTH), as on the drone.
+# Val: val_main_v4.json = val_main_v2 + NOMAD val (Paintball) + AIResQ val (Immenstadt, Scheidegg).
+#
+# Augmentation (epochs 0-13; the last 2 epochs without, to settle on real-looking tiles):
+#   NaturalColorJitter  brightness/contrast/saturation/small hue, NO channel swapping (DEIM's
+#                       RandomPhotometricDistort swaps RGB: pink forests, cyan grass)
+#   SmallSafeZoomOut    only tiles whose smallest person is >= 24 px, at most 1.6x, so nobody
+#                       ends below ~15 px; turns big HERIDAL/NOMAD/SARD people into small ones
+#   RandomIoUCrop       crops are scaled back up (people only get bigger)
+#   No Mosaic, no MixUp, no plain zoom-out, no multi-scale (all shrink small people).
+#   Both own transforms: detection/augment.py + patches/deim_small_safe_zoomout.patch.
+#
+# Same start checkpoint as the 2-epoch tests, so epoch 1 here is comparable with
+# deim_dfine_s_v3_test (same data idea, no augmentation). Stop rule agreed 2026-11-08:
+#   epoch 1 clearly worse than v3 on full frames (> ~3 points on WiSARD/HERIDAL/NOMAD) -> restart
+#   without augmentation; later, stop if the test sets do not improve for 4 epochs.
+#
+# Modal:  modal run --detach scripts/modal_train.py::train --cfg detection/configs/deim/deim_dfine_s_v4_16e.yml \
+#             --init outputs/deim_dfine_s_all_gpu/best_stg1.pth
+
+__include__: [
+  './deim_dfine_s_all_gpu_lowlr.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_v4_16e
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train_mix_v4.json
+    transforms:
+      ops:                            # replaces the whole list
+        - {type: NaturalColorJitter, p: 0.5}
+        - {type: SmallSafeZoomOut, p: 0.3, max_ratio: 1.6, min_person_px: 24}
+        - {type: RandomIoUCrop, p: 0.5}
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: RandomHorizontalFlip}
+        - {type: Resize, size: [640, 640], }
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: ConvertPILImage, dtype: 'float32', scale: True}
+        - {type: ConvertBoxes, fmt: 'cxcywh', normalize: True}
+      policy:
+        epoch: [0, 14, 14]            # on from epoch 0, off from epoch 14 (last 2 epochs)
+        ops: ['NaturalColorJitter', 'SmallSafeZoomOut', 'RandomIoUCrop']
+  collate_fn:
+    mixup_prob: 0.0
+    mixup_epochs: [0, 14]
+    stop_epoch: 14                    # best_stg1 = epochs 0-13, best_stg2 = the no-aug epochs
+
+val_dataloader:
+  dataset:
+    ann_file: data/tiles_all/val_main_v4.json
+
+epoches: 16
+flat_epoch: 12                        # warm-up 2,000 steps, flat LR to epoch 12, then cosine down
+no_aug_epoch: 2
