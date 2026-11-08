@@ -50,6 +50,29 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 | D3 | 🟡 training | DEIM-D-FINE-S fine-tuned from COCO on KIOS tiles. Smoke test (2 epochs): val-tile AP50 0.40, AR50 0.71, AP 0.10 (all people "small"). 32-epoch run started 2026-11-05 (~32 h) | Full-frame numbers on KIOS test |
 | D4 | 🟡 started | Tiling for training and inference; edge-aware tile merging (`pipeline/merge.py`) | Compare edge-aware vs greedy merging, overlap, upscaled tiles on full frames |
 
+### Status update 2026-11-08
+| # | State | Done | Open |
+|---|---|---|---|
+| D1 | 🟡 5 visible datasets | KIOS, WiSARD (visible + thermal), SARD, **HERIDAL** (`ConvertHeridal`), **NOMAD** (`ConvertNomad`, thinned: 7 frames per actor × altitude); all split by location (`split_manifest.json`: old datasets unchanged); `data/balance.py` builds training mixes (per-dataset tile counts, scenes can be left out) | 2026-11-08 later: AIResQ converted, NOMAD at 7 frames per sequence, thermal back in (see README) |
+| D2 | ✅ used | Full-frame evaluation on 5 test sets (KIOS, WiSARD every 8th frame, SARD, HERIDAL, NOMAD) | False alarms per km² (needs altitude per frame) |
+| D3/D4 | 🟡 2-epoch tests | Seven short tests from the same start checkpoint (see findings) | Long run with HERIDAL + NOMAD |
+
+**Findings (2026-11-08), full frames, recall at ≤ 0.5 false alarms per frame unless stated:**
+1. **Tile-val AP was misleading.** KIOS val is one dense crowd scene (`people_0008`, 47 % of all val people, median 11 px), so overall val AP fell in every run although the model got better on nature scenes. Checkpoints are now chosen on `val_main*.json` (KIOS cut to 10 % of val people).
+2. **Thermal tiles were not the cause** of the drop (visible-only 0.202 vs 0.203 with thermal, tile val).
+3. **The model can learn small people; it does not transfer them to new places.** On WiSARD *training* frames: 93–99 % recall for 10–40 px people; on the WiSARD *test* locations: 6–21 %. Model size is not the limit (good news for the Jetson); scene variety is.
+4. **Re-mixing the same data does nothing** (all data, visible only, low LR, ⅓ each, nature mix: WiSARD 0.49–0.51). **New locations do:**
+
+| WiSARD test (unseen by all) | ≤ 0.1 FA | ≤ 0.5 FA | 20–40 px | ≥ 40 px |
+|---|---|---|---|---|
+| Start (`deim_dfine_s_all_gpu/best_stg1`) | 0.229 | 0.494 | 0.206 | 0.645 |
+| + HERIDAL (`deim_dfine_s_heridal_test`) | 0.342 | 0.526 | 0.186 | 0.702 |
+| + HERIDAL + NOMAD (`deim_dfine_s_v3_test`) | **0.375** | **0.542** | **0.221** | **0.711** |
+
+   HERIDAL test: 0.78 → 0.86; NOMAD test (Forest, Farm): 0.38 → 0.43, 20–40 px 0.23 → 0.29. With more varied data the 2nd epoch was better than the 1st for the first time (before: every run peaked after epoch 0).
+5. **Below ~20 px nothing helps** (0/33 on NOMAD test, ~5 % on WiSARD); at that size people are often not recognisable even for a human. **Pixels per person come mostly from the camera**: at ~50 m a 1080p video camera gives ~15 px per person, a 5.4K / 20 MP camera ~45 px. Upscaling tiles 1.5× at inference: WiSARD 20–40 px 0.21 → 0.29, but 2.3× the tiles. See `Person_Detection_Technical.md` §7.
+6. Open: SARD test dropped with HERIDAL (0.846 → 0.781, one hillside scene); watch it in the long run.
+
 **KIOS data quirks found (handled in `ConvertKios`):** the VOC `<filename>` tags (and the dataset's own COCO files) repeat one file name for every image → names come from the XML file names; the `ppl*` groups (397 images) are really 2530×1424 or 3840×2160 although their XML says 1920×1080 → boxes scaled to the real size (checked visually). KIOS's own train/valid/test split mixes every video into every split → re-split by group (12 groups: 9 train, 1 val, 2 test).
 
 **Training cost on the laptop (RTX 3050 Laptop, 4 GB):** ~0.84 s per batch of 4 tiles → ~1 h per epoch on KIOS (16,902 tiles), ~3 min evaluation. With WiSARD + SARD the dataset grows 5–10× → plan a rented GPU for full runs.
@@ -68,7 +91,9 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 - **Dataset bias:** many datasets are summer, daytime, standing people, open ground. Rescue cases are lying down, forest, snow, night. Track per-condition recall and collect missing cases.
 - **Romanian terrain:** test on Carpathian-like scenes (spruce forest, rock, snow); plan our own data collection with Salvamont later.
 - **Thermal confusions:** animals, warm rocks, vehicles. Expect false alarms; the review step handles them.
-- **Disk:** ~158 GB free (2026-11-05); WiSARD needs ~81 GB (archive + unpacked), KIOS tiles 3.4 GB. Check sizes before downloading.
+- **Disk:** ~158 GB free (2026-11-05); WiSARD needs ~81 GB (archive + unpacked), KIOS tiles 3.4 GB. Check sizes before downloading. 2026-11-08: ~60 GB free after deleting `tiles_all.tar` (in the Modal Volume) and the HERIDAL zip.
+- **Pick checkpoints on the right val set:** overall tile-val AP is dominated by the KIOS crowd scene; use `val_main*.json` and judge with full-frame recall on the test locations.
+- **Google Drive downloads** (NOMAD, WiSARD) get throttled after a few hundred files; a signed-in cookie export (`~/.cache/gdown/cookies.txt`) lifts it. Delete the file afterwards: it works like a login.
 - **Laptop limits:** RTX 3050 Laptop 4 GB → small models, batch 4, mixed precision; ~1 h per KIOS epoch.
 
 ## Technology decisions
@@ -76,15 +101,15 @@ Updated 2026-11-05. Details and reasoning: `Person_Detection_Technical.md` (sect
 
 | Decision | Options found | Chosen | Licence OK? |
 |---|---|---|---|
-| Datasets (visible) | WiSARD (visible part), SARD (+ Corr), KIOS Small Object Aerial; rejected/held: ForestPersons (ground-level, NC), VTSaR (no licence), Roboflow aerial-person (origin unverified) | **WiSARD + SARD + KIOS** | ✅ WiSARD MIT (confirm it covers the data: emailed afsl@uw.edu 2026-11-05), SARD CC BY 4.0 (IEEE DataPort subscription; link requested from the authors; Kaggle/Roboflow copies are augmented/resized → not for testing), KIOS CC BY 4.0 |
-| Datasets (thermal / visible + thermal) | WiSARD (thermal-only + synced pairs), ForestPersonsIR (NC), VTSaR (no licence), HIT-UAV (to check) | **WiSARD** (D5) | ✅ MIT (confirm) |
+| Datasets (visible) | WiSARD (visible part), SARD (+ Corr), KIOS Small Object Aerial, HERIDAL, NOMAD; rejected/held: ForestPersons (ground-level, NC), VTSaR (no licence), Roboflow aerial-person (origin unverified), VisDrone (city, probably NC), TinyPerson (licence unclear) | **WiSARD + SARD + KIOS + HERIDAL + NOMAD** (2026-11-08) | ✅ WiSARD MIT (confirm it covers the data: emailed afsl@uw.edu 2026-11-05), SARD CC BY 4.0 (IEEE DataPort subscription; link requested from the authors; Kaggle/Roboflow copies are augmented/resized → not for testing), KIOS CC BY 4.0 |
+| Datasets (thermal / visible + thermal) | WiSARD (thermal-only + synced pairs), AIResQ, ForestPersonsIR (NC), POP (CC BY-NC-ND), VTSaR (no licence), HIT-UAV (to check) | **WiSARD + AIResQ** (D5; the drone will carry a thermal camera, decided 2026-11-08) | ✅ WiSARD MIT (confirm); ⚠️ AIResQ CC BY 4.0 but "research only" in its terms: ask the authors |
 | Detection model | DEIM-D-FINE-S, RF-DETR-S/M, DEIMv2; reference: plain D-FINE-S; rejected: Ultralytics YOLO (AGPL), RF-DETR non-Apache sizes | **Start with DEIM-D-FINE-S**; then compare RF-DETR-S/M and DEIMv2 | ✅ DEIM/D-FINE Apache-2.0; RF-DETR N/S/M/L Apache-2.0; DEIMv2 + DINOv3 weights: **check** |
 | Small-object technique | Tiling (SAHI-style or own), upscaled tiles, training on tiles, temporal confirmation | **Tiling (own code, SAHI as reference)** + confirmation | ✅ SAHI MIT |
 | Training framework | PyTorch + official model repos (DEIM, `rfdetr`, DEIMv2), wrapped by our own `detection/` pipeline code; MMDetection/Detectron2 not used | **PyTorch + official DEIM repo** | ✅ PyTorch BSD; DEIM Apache-2.0 |
 | Experiment tracking | MLflow (local) or W&B | **MLflow (local, SQLite)**: `detection/tracking.py`; evaluation logs with `--mlflow` | ✅ Apache-2.0 |
 | Edge runtime (Jetson) | ONNX → TensorRT FP16 (INT8 later) | **TensorRT** | ✅ |
 | Labelling (own data) | Own detector pre-labels → SAM 2.1 (or SAM 3) refine + track → human review in CVAT / Label Studio; optional GPS trackers | | ✅ SAM 2 Apache-2.0, CVAT MIT, Label Studio Apache-2.0; SAM 3: check |
-| Thermal camera (later) | | | |
+| Thermal camera (later) | | **Yes, the drone will have one** (model open) | |
 | Visual camera (later) | | | |
 
 ### Datasets in detail
@@ -92,7 +117,11 @@ Updated 2026-11-05. Details and reasoning: `Person_Detection_Technical.md` (sect
 |---|---|---|---|---|
 | **WiSARD** (Univ. of Washington, IROS 2022) | 26,862 visible + 29,989 thermal labelled images; 15,453 time-synced visible+thermal pairs (not necessarily pixel-aligned) | ✅ Wilderness: forest, mountains, snow, fog, dawn, dusk, night (Washington State) | MIT text on the site, written for "software": **email afsl@uw.edu to confirm it covers images + labels commercially**. Google Drive: full 40.5 GB (needs disk space), sample 972 MB | Main visible + thermal training; **main test set** (split by flight). Check overlap between visual-only and pair sets |
 | **SARD** (Univ. of Rijeka, IEEE Access 2021) | 1,981 frames from ~35 min of video; actors as injured/exhausted people; pose classes (standing, walking, running, sitting, lying, not defined); Corr extension with simulated fog/snow/ice/blur | ⚠️ Partly natural: gravel roads, quarries, grass, forest shade (Croatia) | CC BY 4.0; download needs an IEEE DataPort subscription (or ask the authors). ~4.4 GB | Stage 2 training + test set (**split by video sequence**); recall by pose; Corr as stress test |
-| **KIOS Small Object Aerial Person** (Univ. of Cyprus, 2023) | 3,136 images, 61,708 people (~20 per image); YOLO/COCO/VOC labels | ❌ Campus + civil defence exercises (Cyprus) | CC BY 4.0, open (Zenodo). 3.7 GB | Stage 1 small-object training; separate small-object test only. Check for split leakage |
+| **KIOS Small Object Aerial Person** (Univ. of Cyprus, 2023) | 3,136 images, 61,708 people (~20 per image); YOLO/COCO/VOC labels | ❌ Campus + civil defence exercises (Cyprus) | CC BY 4.0, open (Zenodo). 3.7 GB | Stage 1 small-object training; separate small-object test only. Check for split leakage. In mixes capped at ≤ 30 % of boxes, crowd scenes `people_0049/0050/0085` left out |
+| **HERIDAL** (Univ. of Split; Aalto VOC version) | 1,647 still photos (4000×3000, not video), 3,229 people (median 60 px), 561 empty photos; 17 locations in the file names | ✅ Croatian / Bosnian karst, scrub, forest | CC BY 3.0 ([Zenodo 5662351](https://zenodo.org/records/5662351), 8.3 GB) | Training (12 locations), val (MED, BRS, CAB), test (GOR, BRK). New places: big gain on unseen locations |
+| **NOMAD** (WACV 2024) | 42,825 frames from 5.4K video, 100 actors at 10/30/50/70/90 m, walking → hiding → lying, visibility label per box; we use a thinned subset (3 frames per sequence, 1,300 photos) | ✅ Forest, lake, quarry, farm, golf course, school campus | CC BY 4.0 ([GitHub](https://github.com/ArtRuss/NOMAD), Google Drive; anonymous downloads throttled after ~200 files) | Small and partly hidden people (median 36 px in tiles). Train: School, Lake, GolfCourse, Quarry, Field; val: Paintball; test: Forest, Farm |
+| **AIResQ** (2026) | 9,788 thermal images up to 2048×1536, 17,550 people, full year, several terrains; + benchmark: 1,988 images (640×512) from real SAR operations | ✅ Mixed terrain, all seasons | Zenodo says CC BY 4.0 ([19677785](https://zenodo.org/records/19677785), [17405074](https://zenodo.org/records/17405074)), but the terms say "civilian and non-military **research** purposes only": **ask the authors (Büttner et al.) before commercial use** | Thermal training + thermal test |
+| ForestPersons (ETRI, ICLR 2026) | 96,482 images, people under canopy, ground / low-altitude view | Forest | CC BY-NC-SA 4.0, **models trained on it are non-commercial too** | ❌ Not used (licence); ask ETRI for a commercial licence if needed |
 
 Gaps: Carpathian terrain, seasons, people under canopy / in snow, our own camera → **own data with Salvamont** (D9 onward). Do a leave-one-dataset-out test to estimate generalisation.
 

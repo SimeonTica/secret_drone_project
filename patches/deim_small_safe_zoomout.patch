@@ -1,0 +1,19 @@
+# Registers detection/augment.py transforms (SmallSafeZoomOut, NaturalColorJitter) with DEIM. Apply after deim_torchvision_0.21.patch.
+--- a/engine/data/transforms/_transforms.py
++++ b/engine/data/transforms/_transforms.py
+@@ -143,3 +143,15 @@
+ for _cls in (PadToSize, ConvertBoxes, ConvertPILImage):
+     _cls.transform = _cls._transform
+ PadToSize.make_params = PadToSize._get_params
++
++
++# Our own transforms (patches/deim_small_safe_zoomout.patch). They live in the project's
++# `detection/augment.py` (tested there); the repo root is 5 levels up from this file.
++import sys as _sys
++import pathlib as _pathlib
++_root = str(_pathlib.Path(__file__).resolve().parents[5])
++if _root not in _sys.path:
++    _sys.path.append(_root)
++from detection.augment import SmallSafeZoomOut as _SmallSafeZoomOut, NaturalColorJitter as _NaturalColorJitter
++SmallSafeZoomOut = register(name='SmallSafeZoomOut')(_SmallSafeZoomOut)
++NaturalColorJitter = register(name='NaturalColorJitter')(_NaturalColorJitter)

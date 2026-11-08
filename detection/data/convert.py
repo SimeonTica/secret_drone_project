@@ -4,7 +4,7 @@ Per image, keep metadata where available: dataset, flight/sequence id (for split
 altitude, modality (visible/thermal), condition (forest/open/snow, day/night), and
 per box the original pose class (SARD) for recall-by-pose.
 
-Datasets: WiSARD (visible + thermal), SARD (+ Corr), KIOS Small Object Aerial.
+Datasets: WiSARD (visible + thermal), SARD (+ Corr), KIOS Small Object Aerial, NOMAD, HERIDAL.
 
 `file_name` is relative to the raw-data root (`data/raw/`), e.g. `kios/Images/Test/x.jpg`,
 so splits that combine datasets need a single image folder.
@@ -14,6 +14,8 @@ Usage:
     python -m detection.data.convert kios --src data/raw/kios --out data/coco
     python -m detection.data.convert wisard          # → data/coco/wisard_visible.json + wisard_thermal.json
     python -m detection.data.convert sard            # → data/coco/sard.json + sard_corr.json
+    python -m detection.data.convert heridal         # → data/coco/heridal.json
+    python -m detection.data.convert nomad           # → data/coco/nomad.json (downloaded frames only)
 """
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
@@ -36,6 +38,10 @@ class Image(BaseModel):
     camera: str | None = None
     corruption: str | None = None       # SARD Corr: fog / frost / snow / motion_blur / mixed
     source: str | None = None           # SARD Corr: file_name of the clean frame it was made from
+    altitude_m: float | None = None     # NOMAD: flight altitude
+    season: str | None = None           # AIResQ: winter / spring / summer / autumn
+    weather: str | None = None          # AIResQ: clear sky / sunny / cloudy / precipitation
+    surface: str | None = None          # AIResQ: snow covered / snow free
 
 class Annotation(BaseModel):
     id: int
@@ -46,6 +52,7 @@ class Annotation(BaseModel):
     iscrowd: Literal[0, 1] = 0
     pose: str | None = None
     truncated: bool | None = None       # SARD: partly hidden or cut by the frame edge
+    visibility: int | None = None       # NOMAD: % of the body visible (0-100, steps of 10)
 
     @field_validator("bbox")
     @classmethod
@@ -477,10 +484,317 @@ class ConvertSard(ConvertDataset):
         return written
 
 
+class ConvertNomad(ConvertDataset):
+    """NOMAD (Bernal et al., WACV 2024; CC BY 4.0, github.com/ArtRuss/NOMAD).
+
+    Layout (only a thinned subset is downloaded, see scripts/download_nomad.py):
+      annotations/annotations.json   Detectron2-style list, one entry per annotated frame:
+                                     {file_name, width, height, annotations: [{bbox (XYWH abs,
+                                     bbox_mode 1), visibility "0".."100"}]}
+      annotations/metadata.json      per actor: location, weather, camera, demographics
+      images/<Actor>/<Actor>_a<alt>/<Actor>_a<alt>_f<frame>.jpg   5472×3078 video frames
+
+    - 100 actors, each filmed at 10/30/50/70/90 m (`_a<alt>`), walking → hiding → lying.
+      Usually one person per frame; median person 158 px at 10 m down to 21 px at 90 m.
+    - group = LOCATION of the actor (metadata `environmental.location`): Paintball, School,
+      Forest, Lake, Golf Course, Farm, Quarry, Field. "School (Nature)" is merged into
+      "School" (same campus), so a place never lands in two splits.
+    - Only frames present on disk are converted (the download is a subset).
+    - Size is read from each image and checked against the annotation file; boxes are
+      clipped to the image.
+    """
+
+    FILE_RE = re.compile(r"^(?P<actor>Actor(?P<num>\d+))_a(?P<alt>\d+)_f\d+\.jpg$")
+
+    def __init__(self):
+        super().__init__()
+        self.report: dict[str, int] = {}
+
+    @staticmethod
+    def location_group(location: str) -> str:
+        loc = location.strip()
+        if loc.startswith("School"):
+            loc = "School"
+        return loc.replace(" ", "")
+
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        import json
+        self.images, self.annotations = [], []
+        dataset_dir = os.path.basename(os.path.normpath(src_dir))      # "nomad"
+        with open(os.path.join(src_dir, "annotations", "annotations.json"), encoding="utf-8") as f:
+            entries = json.load(f)
+        with open(os.path.join(src_dir, "annotations", "metadata.json"), encoding="utf-8") as f:
+            actors = {a["id"]: a for a in json.load(f)}
+
+        missing = clipped = size_mismatch = 0
+        for e in sorted(entries, key=lambda e: e["file_name"]):
+            m = self.FILE_RE.match(e["file_name"])
+            if m is None:
+                raise ValueError(f"unexpected NOMAD file name: {e['file_name']!r}")
+            seq = e["file_name"].rsplit("_f", 1)[0]
+            rel = f"images/{m['actor']}/{seq}/{e['file_name']}"
+            path = os.path.join(src_dir, rel)
+            if not os.path.exists(path):
+                missing += 1
+                continue
+            with PILImage.open(path) as im:
+                width, height = im.size
+            if (width, height) != (e["width"], e["height"]):
+                size_mismatch += 1
+            sx, sy = width / e["width"], height / e["height"]
+            image_id = len(self.images)
+            for a in e["annotations"]:
+                if a.get("bbox_mode", 1) != 1:
+                    raise ValueError(f"{e['file_name']}: unexpected bbox_mode {a.get('bbox_mode')}")
+                x, y, w, h = a["bbox"]
+                x1, y1 = max(0.0, x * sx), max(0.0, y * sy)
+                x2, y2 = min(float(width), (x + w) * sx), min(float(height), (y + h) * sy)
+                if x2 - x1 <= 0 or y2 - y1 <= 0:
+                    clipped += 1
+                    continue
+                bbox = [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]
+                self.annotations.append(Annotation(id=len(self.annotations), image_id=image_id, bbox=bbox,
+                                                   area=round(bbox[2] * bbox[3], 2),
+                                                   visibility=int(a["visibility"]) if a.get("visibility") not in (None, "") else None))
+            actor = actors[int(m["num"])]
+            self.images.append(Image(id=image_id, file_name=f"{dataset_dir}/{rel}", width=width, height=height,
+                                     dataset="nomad", group=self.location_group(actor["environmental"]["location"]),
+                                     modality="visible", altitude_m=float(m["alt"])))
+
+        self.report = {"frames_not_downloaded": missing, "boxes_outside_image": clipped,
+                       "size_differs_from_annotation": size_mismatch}
+        dataset = CocoDataset(images=self.images, annotations=self.annotations, categories=self.categories)
+        os.makedirs(out_json_dir, exist_ok=True)
+        path = os.path.join(out_json_dir, "nomad.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(dataset.model_dump_json(indent=4))
+        return [(path, len(self.images), len(self.annotations))]
+
+
+class ConvertHeridal(ConvertDataset):
+    """HERIDAL (Božić-Štulić et al., Univ. of Split), Aalto keras-retinanet VOC version
+    (Zenodo 5662351, CC BY 3.0).
+
+    Layout: Annotations/<split>_<LOC>_<NNNN>.xml (Pascal VOC, class "person") and
+    JPEGImages/<same>.jpg, 4000×3000 still photos (Canon PowerShot S110) from drone flights over
+    Croatian / Bosnian wilderness.
+
+    - group = location code from the file name (17: BLI, BRA, BRK, BRS, CAB, CAP, GRO, MED, MOB,
+      SB, TRS, ZRI, BLA, GOR, JAS, RAK, VRD). Photos of one flight overlap, so a location must
+      stay in one split. The original train/test split shares locations; it is kept only as
+      split_orig.
+    - XML files without objects are real empty photos (603) and are kept as negatives.
+      Images without any XML file (37) are skipped: unknown whether anyone is in them; so are
+      the 3 XML files without an image.
+    - Image size is read from each image; boxes are scaled if the XML <size> differs and
+      clipped to the image.
+    """
+
+    NAME_RE = re.compile(r"^(?P<split>train|test)_(?P<loc>[A-Z]+)_(?P<num>\d+)$")
+
+    def __init__(self):
+        super().__init__()
+        self.report: dict[str, int] = {}
+
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        self.images, self.annotations = [], []
+        dataset_dir = os.path.basename(os.path.normpath(src_dir))      # "heridal"
+        ann_dir, img_dir = os.path.join(src_dir, "Annotations"), os.path.join(src_dir, "JPEGImages")
+        jpgs = {os.path.splitext(f)[0]: f for f in os.listdir(img_dir) if f.lower().endswith(".jpg")}
+        xmls = sorted(os.path.splitext(f)[0] for f in os.listdir(ann_dir) if f.endswith(".xml"))
+        missing_img = [x for x in xmls if x not in jpgs]     # 3 in the Zenodo release (e.g. test_GRO_0005)
+        xmls = [x for x in xmls if x in jpgs]
+
+        clipped = 0
+        for stem in xmls:
+            m = self.NAME_RE.match(stem)
+            if m is None:
+                raise ValueError(f"unexpected HERIDAL file name: {stem!r}")
+            root = ET.parse(os.path.join(ann_dir, stem + ".xml")).getroot()
+            with PILImage.open(os.path.join(img_dir, jpgs[stem])) as im:
+                width, height = im.size
+            xml_w = int(root.findtext("size/width") or width) or width
+            xml_h = int(root.findtext("size/height") or height) or height
+            sx, sy = width / xml_w, height / xml_h
+            image_id = len(self.images)
+            for obj in root.iter("object"):
+                if obj.findtext("name", "").strip().lower() != "person":
+                    raise ValueError(f"{stem}: unexpected class {obj.findtext('name')!r}")
+                b = obj.find("bndbox")
+                x1, y1 = max(0.0, float(b.findtext("xmin")) * sx), max(0.0, float(b.findtext("ymin")) * sy)
+                x2, y2 = min(float(width), float(b.findtext("xmax")) * sx), min(float(height), float(b.findtext("ymax")) * sy)
+                if x2 - x1 <= 0 or y2 - y1 <= 0:
+                    clipped += 1
+                    continue
+                bbox = [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]
+                self.annotations.append(Annotation(id=len(self.annotations), image_id=image_id, bbox=bbox,
+                                                   area=round(bbox[2] * bbox[3], 2)))
+            self.images.append(Image(id=image_id, file_name=f"{dataset_dir}/JPEGImages/{jpgs[stem]}",
+                                     width=width, height=height, dataset="heridal", group=m["loc"],
+                                     split_orig=m["split"], modality="visible"))
+
+        self.report = {"images_without_xml_skipped": len(set(jpgs) - set(xmls)),
+                       "xml_without_image_skipped": len(missing_img), "boxes_outside_image": clipped,
+                       "empty_photos": len(self.images) - len({a.image_id for a in self.annotations})}
+        dataset = CocoDataset(images=self.images, annotations=self.annotations, categories=self.categories)
+        os.makedirs(out_json_dir, exist_ok=True)
+        path = os.path.join(out_json_dir, "heridal.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(dataset.model_dump_json(indent=4))
+        return [(path, len(self.images), len(self.annotations))]
+
+
+class ConvertAiresq(ConvertDataset):
+    """AIResQ (Büttner et al., Zenodo 19677785): thermal drone images of people in the Bavarian
+    and Tyrolean Alps, all seasons. Zenodo says CC BY 4.0, but its terms say "civilian and
+    non-military research purposes only": ask the authors before commercial use.
+
+    Layout (the zip's AIResQ/ folder): images/<name>.png (8-bit grayscale, 2048×1536 or
+    1024×768), labels/<name>.txt (YOLO), labels.json (COCO, same boxes) and metadata.json
+    {"MM-DD": {"filenames": [...], "location", "weather", "surface", "season"}}.
+
+    - Boxes come from labels.json (checked: same counts as the YOLO files), clipped to the image.
+    - group = location (17; several recording days share one, e.g. Reutte (Skywalk) in April and
+      November), because images of one place look alike whatever the day.
+    - season / weather / surface are kept per image for recall by condition
+      ("percipitation" in the metadata is spelled correctly here).
+    - Empty images (2,798) are real negatives and are kept.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.report: dict[str, int] = {}
+
+    @staticmethod
+    def location_group(location: str) -> str:
+        """'Oberstdorf (Kemptener Huette)' -> 'Oberstdorf_KemptenerHuette'."""
+        m = re.match(r"^(?P<town>[^(]+?)\s*(?:\((?P<site>[^)]*)\))?$", location.strip())
+        town = re.sub(r"[^A-Za-z0-9]", "", m["town"])
+        site = re.sub(r"[^A-Za-z0-9]", "", m["site"] or "")
+        return f"{town}_{site}" if site else town
+
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        import json
+        self.images, self.annotations = [], []
+        root = src_dir if os.path.exists(os.path.join(src_dir, "labels.json")) else os.path.join(src_dir, "AIResQ")
+        rel_root = os.path.relpath(root, os.path.dirname(os.path.normpath(src_dir))).replace(os.sep, "/")  # "airesq/AIResQ"
+        with open(os.path.join(root, "labels.json"), encoding="utf-8") as f:
+            coco = json.load(f)
+        with open(os.path.join(root, "metadata.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        info = {}
+        for day in meta.values():
+            extra = {"group": self.location_group(day["location"]), "season": day.get("season"),
+                     "weather": (day.get("weather") or "").replace("percipitation", "precipitation") or None,
+                     "surface": day.get("surface")}
+            for name in day["filenames"]:
+                info[name] = extra
+        missing_meta = [i["file_name"] for i in coco["images"] if i["file_name"] not in info]
+        if missing_meta:
+            raise ValueError(f"{len(missing_meta)} AIResQ images without metadata, e.g. {missing_meta[:3]}")
+
+        boxes: dict[int, list] = {}
+        for a in coco["annotations"]:
+            boxes.setdefault(a["image_id"], []).append(a["bbox"])
+        clipped = missing_files = 0
+        for src in sorted(coco["images"], key=lambda i: i["file_name"]):
+            path = os.path.join(root, "images", src["file_name"])
+            if not os.path.exists(path):
+                missing_files += 1
+                continue
+            width, height = src["width"], src["height"]
+            image_id = len(self.images)
+            for x, y, w, h in boxes.get(src["id"], []):
+                x1, y1 = max(0.0, x), max(0.0, y)
+                x2, y2 = min(float(width), x + w), min(float(height), y + h)
+                if x2 - x1 <= 0 or y2 - y1 <= 0:
+                    clipped += 1
+                    continue
+                bbox = [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]
+                self.annotations.append(Annotation(id=len(self.annotations), image_id=image_id, bbox=bbox,
+                                                   area=round(bbox[2] * bbox[3], 2)))
+            self.images.append(Image(id=image_id, file_name=f"{rel_root}/images/{src['file_name']}",
+                                     width=width, height=height, dataset="airesq", modality="thermal",
+                                     **info[src["file_name"]]))
+
+        self.report = {"images_missing_on_disk": missing_files, "boxes_outside_image": clipped,
+                       "empty_images": len(self.images) - len({a.image_id for a in self.annotations}),
+                       "locations": len({i.group for i in self.images})}
+        dataset = CocoDataset(images=self.images, annotations=self.annotations, categories=self.categories)
+        os.makedirs(out_json_dir, exist_ok=True)
+        path = os.path.join(out_json_dir, "airesq.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(dataset.model_dump_json(indent=4, exclude_none=True))
+        return [(path, len(self.images), len(self.annotations))]
+
+
+class ConvertAiresqBenchmark(ConvertDataset):
+    """AIResQ benchmark (Zenodo 17405074): 1,988 thermal frames from real SAR operations (DJI
+    thermal cameras, 640×512 or 1280×1024 JPGs), YOLO labels (class 0 = person).
+    **Test only**: never split or trained on. Layout: Benchmark/images/*.JPG, Benchmark/labels/*.txt.
+    group = recording date from DJI_<YYYYMMDDhhmmss>_..., "unknown" for the old DJI_<NNNN> names.
+    Images without a label file are skipped (unknown content); empty label files are negatives.
+    """
+
+    DATE_RE = re.compile(r"^DJI_(?P<date>\d{8})\d{6}_")
+
+    def __init__(self):
+        super().__init__()
+        self.report: dict[str, int] = {}
+
+    def convert_to_coco(self, src_dir, out_json_dir) -> list[tuple[str, int, int]]:
+        self.images, self.annotations = [], []
+        root = os.path.join(src_dir, "Benchmark")
+        rel = os.path.relpath(root, os.path.dirname(os.path.normpath(src_dir))).replace(os.sep, "/")
+        img_dir, lab_dir = os.path.join(root, "images"), os.path.join(root, "labels")
+        no_label = clipped = 0
+        for name in sorted(os.listdir(img_dir)):
+            stem, ext = os.path.splitext(name)
+            if ext.lower() not in (".jpg", ".jpeg", ".png"):
+                continue
+            lab = os.path.join(lab_dir, stem + ".txt")
+            if not os.path.exists(lab):
+                no_label += 1
+                continue
+            with PILImage.open(os.path.join(img_dir, name)) as im:
+                width, height = im.size
+            m = self.DATE_RE.match(name)
+            image_id = len(self.images)
+            with open(lab, encoding="utf-8") as f:
+                rows = [r.split() for r in f if r.strip()]
+            for r in rows:
+                if r[0] != "0":
+                    raise ValueError(f"{name}: unexpected class {r[0]}")
+                cx, cy, w, h = (float(v) for v in r[1:5])
+                x1, y1 = max(0.0, (cx - w / 2) * width), max(0.0, (cy - h / 2) * height)
+                x2, y2 = min(float(width), (cx + w / 2) * width), min(float(height), (cy + h / 2) * height)
+                if x2 - x1 <= 0 or y2 - y1 <= 0:
+                    clipped += 1
+                    continue
+                bbox = [round(x1, 2), round(y1, 2), round(x2 - x1, 2), round(y2 - y1, 2)]
+                self.annotations.append(Annotation(id=len(self.annotations), image_id=image_id, bbox=bbox,
+                                                   area=round(bbox[2] * bbox[3], 2)))
+            self.images.append(Image(id=image_id, file_name=f"{rel}/images/{name}", width=width, height=height,
+                                     dataset="airesq_bench", group=m["date"] if m else "unknown",
+                                     modality="thermal", camera="DJI"))
+        self.report = {"images_without_label_skipped": no_label, "boxes_outside_image": clipped,
+                       "empty_images": len(self.images) - len({a.image_id for a in self.annotations})}
+        dataset = CocoDataset(images=self.images, annotations=self.annotations, categories=self.categories)
+        os.makedirs(out_json_dir, exist_ok=True)
+        path = os.path.join(out_json_dir, "airesq_bench.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(dataset.model_dump_json(indent=4, exclude_none=True))
+        return [(path, len(self.images), len(self.annotations))]
+
+
 CONVERTERS: dict[str, type[ConvertDataset]] = {
+    "airesq": ConvertAiresq,
+    "airesq_bench": ConvertAiresqBenchmark,
     "kios": ConvertKios,
     "wisard": ConvertWiSARD,
     "sard": ConvertSard,
+    "nomad": ConvertNomad,
+    "heridal": ConvertHeridal,
 }
 
 
@@ -499,7 +813,9 @@ def main() -> None:
     for path, n_images, n_boxes in converter.convert_to_coco(src, args.out):
         print(f"{path}: {n_images} images, {n_boxes} boxes")
     report = getattr(converter, "report", {})
-    if isinstance(converter, ConvertSard):
+    if isinstance(converter, (ConvertNomad, ConvertHeridal, ConvertAiresq, ConvertAiresqBenchmark)):
+        print(f"  {report}")
+    elif isinstance(converter, ConvertSard):
         for part, v in report.items():
             print(f"  {part}: {v}")
     elif report:

@@ -3,6 +3,8 @@
 Everything lives in one Modal Volume ("drone-train"):
     /tiles_all.tar                     the training tiles as ONE tar (125k small files upload and
                                        read badly one by one; each run unpacks it to local SSD)
+    /tiles_extra/<name>.tar            later additions (new datasets, new json lists), unpacked
+                                       on top of tiles_all.tar in name order
     /outputs/<run>/...                 checkpoints and logs, same layout as outputs/ locally
                                        (starting weights are uploaded here too, so INIT paths
                                        are the same as on the PC / RunPod)
@@ -22,6 +24,8 @@ Commands (from the repo root):
     modal run scripts/modal_train.py::status --run deim_dfine_s_all_lowlr
     # 5. download best/last checkpoints and logs into outputs/<run>/
     modal run scripts/modal_train.py::download --run deim_dfine_s_all_lowlr
+    # add new tiles / json lists without re-uploading tiles_all.tar (paths relative to data/)
+    modal run scripts/modal_train.py::upload_extra --name heridal --paths "tiles_all/images/train_heridal,tiles_all/train_v2.json"
     # list what is in the volume
     modal volume ls drone-train /outputs
 
@@ -60,6 +64,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 REMOTE_REPO = "/root/proj"
 VOL_PATH = "/vol"
 TILES_TAR = "tiles_all.tar"
+EXTRA_DIR = "tiles_extra"
 
 app = modal.App("drone-train")
 vol = modal.Volume.from_name("drone-train", create_if_missing=True)
@@ -110,6 +115,13 @@ def train_remote(cfg: str, init: str, extra: list[str] | None = None) -> str:
         tiles.mkdir(parents=True, exist_ok=True)
         subprocess.run(["tar", "-xf", str(vol_root / TILES_TAR), "-C", str(tiles)], check=True)
         print(f"unpacked in {time.time() - t0:.0f} s", flush=True)
+    extra_dir = vol_root / EXTRA_DIR
+    for pack in sorted(extra_dir.glob("*.tar")) if extra_dir.is_dir() else []:
+        done = tiles / f".unpacked_{pack.stem}"
+        if not done.exists():
+            print(f"unpacking {pack.name} ...", flush=True)
+            subprocess.run(["tar", "-xf", str(pack), "-C", str(tiles)], check=True)
+            done.touch()
     (repo / "data").mkdir(exist_ok=True)
     link = repo / "data" / "tiles_all"
     if not link.exists():
@@ -199,6 +211,26 @@ def upload_tiles(src: str = "data/tiles_all"):
 
 
 @app.local_entrypoint()
+def upload_extra(name: str, paths: str):
+    """Pack some paths under data/ (comma separated) into tiles_extra/<name>.tar and upload it.
+
+    Unpacked on top of tiles_all.tar at the start of every run; re-using a name replaces it.
+    """
+    members = [p.strip().replace("\\", "/") for p in paths.split(",") if p.strip()]
+    missing = [m for m in members if not (REPO / "data" / m).exists()]
+    if missing:
+        raise SystemExit(f"not found under data/: {missing}")
+    tar_p = REPO / "data" / f"extra_{name}.tar"
+    subprocess.run(["tar", "-cf", str(tar_p), "-C", str(REPO / "data"), *members], check=True)
+    print(f"uploading {tar_p.stat().st_size / 1e9:.2f} GB to volume drone-train:/{EXTRA_DIR}/{name}.tar ...")
+    t0 = time.time()
+    with vol.batch_upload(force=True) as batch:
+        batch.put_file(str(tar_p), f"/{EXTRA_DIR}/{name}.tar")
+    tar_p.unlink()
+    print(f"done in {(time.time() - t0) / 60:.1f} min")
+
+
+@app.local_entrypoint()
 def upload_weights(path: str):
     """Upload a local checkpoint, keeping its path (outputs/... → /outputs/... in the volume)."""
     p = pathlib.Path(path)
@@ -211,8 +243,16 @@ def upload_weights(path: str):
 @app.local_entrypoint()
 def train(cfg: str = "detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml",
           init: str = "outputs/deim_dfine_s_all_gpu/best_stg1.pth"):
-    """Start a training (use `modal run --detach ...` so it survives closing the terminal)."""
-    print(train_remote.remote(cfg, init))
+    """Start a training and return at once (always use `modal run --detach ...`).
+
+    spawn() hands the job to Modal and the local process exits within seconds. With .remote()
+    the local process waited for hours, and when it was killed (low memory on the PC) Modal
+    received a cancellation and stopped the run despite --detach.
+    """
+    call = train_remote.spawn(cfg, init)
+    run = next((ln.split(":", 1)[1].split("#")[0].strip().rstrip("/").split("/")[-1]
+                for ln in (REPO / cfg).read_text(encoding="utf-8").splitlines() if ln.startswith("output_dir:")), "?")
+    print(f"started: {call.object_id}  (progress: modal run scripts/modal_train.py::status --run {run})")
 
 
 @app.local_entrypoint()

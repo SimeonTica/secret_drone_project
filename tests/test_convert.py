@@ -199,3 +199,135 @@ def test_sard_corr_must_match_one_frame(tmp_path):
                                                   "0001.jpg,1920,1080,Walking,501,500,520,540\n")   # 1 px off
     with pytest.raises(ValueError, match="matches 0 SARD frames"):
         ConvertSard().convert_to_coco(str(root), str(tmp_path / "out"))
+
+
+# --- NOMAD ---
+from detection.data.convert import ConvertNomad
+
+
+def make_nomad(tmp_path, downloaded=("Actor001_a50_f0001.jpg", "Actor002_a90_f0005.jpg")):
+    root = tmp_path / "nomad"
+    (root / "annotations").mkdir(parents=True)
+    entries = [
+        {"file_name": "Actor001_a50_f0001.jpg", "width": 200, "height": 100,
+         "annotations": [{"bbox": [10.0, 20.0, 30.0, 40.0], "bbox_mode": 1, "visibility": "70"}]},
+        {"file_name": "Actor001_a50_f0009.jpg", "width": 200, "height": 100,          # not downloaded
+         "annotations": [{"bbox": [10.0, 20.0, 30.0, 40.0], "bbox_mode": 1, "visibility": "100"}]},
+        {"file_name": "Actor002_a90_f0005.jpg", "width": 200, "height": 100,
+         "annotations": [{"bbox": [190.0, 90.0, 30.0, 40.0], "bbox_mode": 1, "visibility": "0"}]},  # clipped
+    ]
+    (root / "annotations" / "annotations.json").write_text(json.dumps(entries))
+    (root / "annotations" / "metadata.json").write_text(json.dumps([
+        {"id": 1, "environmental": {"location": "School (Nature)"}},
+        {"id": 2, "environmental": {"location": "Golf Course"}}]))
+    for name in downloaded:
+        seq = name.rsplit("_f", 1)[0]
+        d = root / "images" / name.split("_")[0] / seq
+        d.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (200, 100)).save(d / name)
+    return root
+
+
+def test_nomad_conversion_uses_downloaded_frames_only(tmp_path):
+    conv = ConvertNomad()
+    conv.convert_to_coco(str(make_nomad(tmp_path)), str(tmp_path / "out"))
+    d = json.loads((tmp_path / "out" / "nomad.json").read_text())
+    assert [i["file_name"].rsplit("/", 1)[1] for i in d["images"]] == ["Actor001_a50_f0001.jpg", "Actor002_a90_f0005.jpg"]
+    assert all((tmp_path / i["file_name"]).exists() for i in d["images"])       # paths relative to data/raw
+    assert [i["group"] for i in d["images"]] == ["School", "GolfCourse"]        # School (Nature) merged
+    assert [i["altitude_m"] for i in d["images"]] == [50.0, 90.0]
+    assert d["annotations"][0]["bbox"] == [10.0, 20.0, 30.0, 40.0] and d["annotations"][0]["visibility"] == 70
+    assert d["annotations"][1]["bbox"] == [190.0, 90.0, 10.0, 10.0]            # clipped to the image
+    assert conv.report["frames_not_downloaded"] == 1
+
+
+# --- HERIDAL ---
+from detection.data.convert import ConvertHeridal
+
+
+def make_heridal(tmp_path):
+    root = tmp_path / "heridal"
+    (root / "Annotations").mkdir(parents=True)
+    (root / "JPEGImages").mkdir()
+    def voc(objs):
+        o = "".join(f"<object><name>person</name><bndbox><xmin>{a}</xmin><ymin>{b}</ymin><xmax>{c}</xmax>"
+                    f"<ymax>{d}</ymax></bndbox></object>" for a, b, c, d in objs)
+        return f"<annotation><size><width>400</width><height>300</height></size>{o}</annotation>"
+    (root / "Annotations" / "train_GOR_0001.xml").write_text(voc([(10, 20, 40, 60), (390, 290, 420, 330)]))
+    (root / "Annotations" / "test_ZRI_0002.xml").write_text(voc([]))        # real empty photo
+    for stem in ("train_GOR_0001", "test_ZRI_0002", "train_MED_0003"):       # MED has no xml: skipped
+        Image.new("RGB", (400, 300)).save(root / "JPEGImages" / f"{stem}.jpg")
+    return root
+
+
+def test_heridal_conversion(tmp_path):
+    conv = ConvertHeridal()
+    conv.convert_to_coco(str(make_heridal(tmp_path)), str(tmp_path / "out"))
+    d = json.loads((tmp_path / "out" / "heridal.json").read_text())
+    assert [(i["group"], i["split_orig"]) for i in d["images"]] == [("ZRI", "test"), ("GOR", "train")]
+    assert all((tmp_path / i["file_name"]).exists() for i in d["images"])
+    assert [a["bbox"] for a in d["annotations"]] == [[10.0, 20.0, 30.0, 40.0], [390.0, 290.0, 10.0, 10.0]]
+    assert conv.report == {"images_without_xml_skipped": 1, "xml_without_image_skipped": 0,
+                           "boxes_outside_image": 0, "empty_photos": 1}
+
+
+def make_airesq(tmp_path):
+    import json
+    root = tmp_path / "airesq" / "AIResQ"
+    (root / "images").mkdir(parents=True)
+    (root / "labels").mkdir()
+    for name, size in [("AA070101_1.png", (200, 100)), ("AB070102.png", (200, 100)), ("AC120801.png", (100, 50))]:
+        Image.new("L", size).save(root / "images" / name)
+    coco = {"images": [{"id": 7, "file_name": "AA070101_1.png", "width": 200, "height": 100},
+                       {"id": 8, "file_name": "AB070102.png", "width": 200, "height": 100},
+                       {"id": 9, "file_name": "AC120801.png", "width": 100, "height": 50}],
+            "annotations": [{"id": 1, "image_id": 7, "category_id": 1, "bbox": [190, 10, 20, 30]},   # crosses the edge
+                            {"id": 2, "image_id": 9, "category_id": 1, "bbox": [5, 5, 10, 10]}],
+            "categories": [{"id": 1, "name": "person"}]}
+    meta = {"07-01": {"filenames": ["AA070101_1.png", "AB070102.png"], "location": "Oberstdorf (Kemptener Huette)",
+                      "weather": "percipitation", "surface": "snow free", "season": "summer"},
+            "12-08": {"filenames": ["AC120801.png"], "location": "Reuterwanne", "weather": "cloudy",
+                      "surface": "snow covered", "season": "winter"}}
+    (root / "labels.json").write_text(json.dumps(coco))
+    (root / "metadata.json").write_text(json.dumps(meta))
+    return tmp_path / "airesq"
+
+
+def test_airesq_conversion(tmp_path):
+    import json
+    from detection.data.convert import ConvertAiresq
+    src = make_airesq(tmp_path)
+    conv = ConvertAiresq()
+    [(path, n_img, n_box)] = conv.convert_to_coco(str(src), str(tmp_path / "coco"))
+    assert (n_img, n_box) == (3, 2)
+    d = json.load(open(path))
+    imgs = {i["file_name"]: i for i in d["images"]}
+    a = imgs["airesq/AIResQ/images/AA070101_1.png"]
+    assert a["group"] == "Oberstdorf_KemptenerHuette" and a["modality"] == "thermal"
+    assert a["weather"] == "precipitation" and a["season"] == "summer"
+    assert imgs["airesq/AIResQ/images/AC120801.png"]["group"] == "Reuterwanne"
+    box = next(b for b in d["annotations"] if b["image_id"] == a["id"])
+    assert box["bbox"] == [190, 10, 10, 30]                       # clipped at the right edge
+    assert conv.report["empty_images"] == 1 and conv.report["locations"] == 2
+
+
+def test_airesq_benchmark_conversion(tmp_path):
+    import json
+    from detection.data.convert import ConvertAiresqBenchmark
+    root = tmp_path / "airesq_bench" / "Benchmark"
+    (root / "images").mkdir(parents=True)
+    (root / "labels").mkdir()
+    Image.new("RGB", (640, 512)).save(root / "images" / "DJI_20240612101500_0001_T.JPG")
+    Image.new("RGB", (640, 512)).save(root / "images" / "DJI_0783_T.JPG")
+    Image.new("RGB", (640, 512)).save(root / "images" / "DJI_20240612101502_0002_T.JPG")   # no label: skipped
+    (root / "labels" / "DJI_20240612101500_0001_T.txt").write_text("0 0.5 0.5 0.1 0.1\n0 0.99 0.5 0.04 0.1\n")
+    (root / "labels" / "DJI_0783_T.txt").write_text("")
+    conv = ConvertAiresqBenchmark()
+    [(path, n_img, n_box)] = conv.convert_to_coco(str(tmp_path / "airesq_bench"), str(tmp_path / "coco"))
+    assert (n_img, n_box) == (2, 2)
+    d = json.load(open(path))
+    groups = {i["file_name"].split("/")[-1]: i["group"] for i in d["images"]}
+    assert groups == {"DJI_0783_T.JPG": "unknown", "DJI_20240612101500_0001_T.JPG": "20240612"}
+    assert d["annotations"][0]["bbox"] == [288.0, 230.4, 64.0, 51.2]
+    assert abs(d["annotations"][1]["bbox"][2] - (640 - 620.8)) < 0.01      # clipped at the edge
+    assert conv.report == {"images_without_label_skipped": 1, "boxes_outside_image": 0, "empty_images": 1}

@@ -1,0 +1,30 @@
+# 2-epoch test: train on a balanced mix, one third of the tiles each from KIOS, WiSARD and SARD.
+#
+# Why: longer training on train.json (WiSARD 72 % of tiles, people ~56 px; KIOS 19 %, ~15 px)
+# made the model lose the tiny people. Full-frame KIOS test, recall at <= 0.5 false alarms/frame:
+#   0-10 px people: 0.169 (start, all_gpu best_stg1) -> 0.111 (low-LR epoch 1) -> 0.022 (epoch 26)
+# The visible-only test (deim_dfine_s_vis_test.yml) ruled out the thermal tiles: epoch 0 0.202,
+# same as with them (0.203).
+#
+# train_bal.json (detection/data/balance.py, seed 0): 32,000 tiles each
+#   KIOS 1.89x (157,040 boxes, 77 % of all boxes), WiSARD random half, SARD 4.07x
+#   python -m detection.data.balance data/tiles_all/train.json --out data/tiles_all/train_bal.json \
+#       --per-dataset kios=32000 wisard=32000 sard=32000 --seed 0
+#
+# Otherwise identical to deim_dfine_s_vis_test.yml (= low-LR epochs 0-1: same start, warm-up, LR,
+# no augmentation), so it compares directly with:
+#   start 0.218 | visible-only epoch 0: 0.202 | all data epoch 0: 0.203, epoch 1: 0.207
+# Judge it per val part, mainly WiSARD (nature scenes, the target): overall val is about half
+# KIOS people, so it would favour this mix.
+#
+# 96,000 tiles / 32 = 3,000 steps per epoch.
+
+__include__: [
+  './deim_dfine_s_vis_test.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_bal_test
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train_bal.json

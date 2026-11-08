@@ -11,6 +11,8 @@ Rules (Person_Detection_Technical.md, section 10.1):
     is never punished for spotting an unlabelled half-person.
   - Keep every tile with people; per frame keep ~`empty_per_positive` empty tiles per
     positive tile (deterministic per frame, so re-runs give identical datasets).
+  - Thermal frames narrower than `thermal_width` (2048) are upscaled exactly like at
+    inference: smaller source tiles resized to `tile` (tiler.THERMAL_WIDTH explains why).
   - Run it on train and val only. Test is always evaluated on FULL frames through the real
     pipeline (tiler → model → merge).
 
@@ -34,7 +36,7 @@ import cv2
 import numpy as np
 
 from detection.data.convert import CocoDataset
-from detection.pipeline.tiler import Tile, make_tiles, tile_grid
+from detection.pipeline.tiler import THERMAL_WIDTH, Tile, make_tiles, tile_grid, tile_src_for
 
 
 def clip_box(bbox: list[float], tile: Tile, width: int, height: int) -> tuple[list[float], float]:
@@ -61,18 +63,26 @@ def tile_frame(
     min_visible: float = 0.5,
     empty_per_positive: float = 1.5,
     seed: int = 0,
+    thermal_width: int | None = THERMAL_WIDTH,
 ) -> list[tuple[np.ndarray, Tile, list[dict]]]:
-    """Cut one frame into training tiles: (tile image, position, annotations in tile coords)."""
+    """Cut one frame into training tiles: (tile image, position, annotations in tile coords).
+
+    Positions (`Tile`) are in frame pixels; images and boxes are in output-tile pixels
+    (`tile`), which differ only for upscaled thermal frames.
+    """
     h, w = frame.shape[:2]
     if (w, h) != (img["width"], img["height"]):
         raise ValueError(f"{img['file_name']}: image is {w}×{h}, json says {img['width']}×{img['height']}")
-    crops, tiles = make_tiles(frame, tile, overlap)
+    src = tile_src_for(w, tile, img.get("modality"), thermal_width)
+    scale = tile / src
+    crops, tiles = make_tiles(frame, src, overlap, tile)
 
     positive, empty = [], []
     for crop, t in zip(crops, tiles):
         kept, slivers = [], []
         for a in anns:
             box, visible = clip_box(a["bbox"], t, w, h)
+            box = [v * scale for v in box]
             if visible >= min_visible and box[2] >= 1 and box[3] >= 1:
                 kept.append({**a, "bbox": [round(v, 2) for v in box], "area": round(box[2] * box[3], 2)})
             elif visible > 0:
@@ -101,6 +111,7 @@ def tile_coco_dataset(
     seed: int = 0,
     jpeg_quality: int = 95,
     workers: int = 8,
+    thermal_width: int | None = THERMAL_WIDTH,
 ) -> dict:
     """Tile every frame of a COCO split and write tile images plus `<name>.json`.
 
@@ -128,7 +139,7 @@ def tile_coco_dataset(
             raise FileNotFoundError(image_dir / img["file_name"])
         out = []
         for crop, t, anns in tile_frame(img, by_image[img["id"]], frame, tile, overlap,
-                                        min_visible, empty_per_positive, seed):
+                                        min_visible, empty_per_positive, seed, thermal_width):
             rel = f"images/{name}/{img['id']:06d}_{Path(img['file_name']).stem}_x{t.x0}_y{t.y0}.jpg"
             if not cv2.imwrite(str(out_dir / rel), crop, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality]):
                 raise OSError(f"could not write {out_dir / rel}")
@@ -144,7 +155,7 @@ def tile_coco_dataset(
                     **{k: v for k, v in img.items() if k not in ("id", "file_name", "width", "height")},
                     "id": tile_id, "file_name": rel, "width": tile, "height": tile,
                     "source_file": img["file_name"], "source_id": img["id"],
-                    "tile_x0": t.x0, "tile_y0": t.y0,
+                    "tile_x0": t.x0, "tile_y0": t.y0, "tile_src": t.size,
                 })
                 for a in anns:
                     annotations.append({**a, "id": len(annotations), "image_id": tile_id})
@@ -167,11 +178,13 @@ def main() -> None:
     p.add_argument("--min-visible", type=float, default=0.5)
     p.add_argument("--empty-per-positive", type=float, default=1.5)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--thermal-width", type=int, default=THERMAL_WIDTH,
+                   help="upscale thermal frames to this width, as at inference (0 = off)")
     args = p.parse_args()
     for path in args.coco_jsons:
         d = tile_coco_dataset(path, args.image_dir, args.out, tile=args.tile, overlap=args.overlap,
                               min_visible=args.min_visible, empty_per_positive=args.empty_per_positive,
-                              seed=args.seed)
+                              seed=args.seed, thermal_width=args.thermal_width or None)
         n_empty = len({i["id"] for i in d["images"]} - {a["image_id"] for a in d["annotations"]})
         print(f"{Path(path).stem}: {len(d['images'])} tiles ({n_empty} empty), {len(d['annotations'])} boxes")
 

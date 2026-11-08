@@ -336,6 +336,16 @@ At **100 m altitude**:
 **Thermal (640×512, ~50° FOV):** ground width ≈ **93 m** → ~**15 cm/px**.
 - Person lying: ~**12 × 3 px**: nearly invisible. → Thermal search needs **lower altitude (~40–60 m) or a narrower lens**.
 
+**Measured (2026-11-08), size = √(w·h) of the box:** a walking/standing person is ~**0.6 m** from above (NOMAD, 5472 px wide, ~74° FOV: 44 px at 50 m, 32 px at 70 m, 25 px at 90 m). Distance for a target size: `d = 0.6 · image_width / (px · 2·tan(HFOV/2))`. The model finds ~65–70 % of ≥ 40 px people on unseen locations, ~20–29 % at 20–40 px, almost none below 20 px (also hard for humans: see the example sheets).
+
+| Camera | Height for 30 px | for 20 px | Strip width at 30 px | Area/h* |
+|---|---|---|---|---|
+| 1080p video, ~84° | ~20 m | ~30 m | ~38 m | ~1.1 km² |
+| 4K video (3840), ~84° | ~45 m | ~65 m | ~77 m | ~2.2 km² |
+| 20 MP 1″ (5472), ~74° | ~75 m | ~110 m | ~110 m | ~3.1 km² |
+
+\* 10 m/s, 20 % overlap. **At a fixed pixel size per person, the strip width (and so search speed) depends only on the number of pixels across the image**, not on height or lens: more megapixels = faster search. Height is then set by the FOV, capped at 120 m by EU/US rules, ≥ 20–30 m above treetops. Practical: 4K camera ~45–60 m over open ground, ~30–40 m above the canopy in forest; 1″ 20 MP ~75–100 m. Prefer full-resolution stills over video if the camera allows (more pixels, less compression). Hidden people look smaller than their distance suggests (NOMAD Forest: 13 px at 50 m under leaves), and no camera fixes that.
+
 **Speed budget:** at 10 m/s, each 4K frame covers ~78 m along track; with 50% overlap → one frame every ~4 s. With ~32 tiles per frame → **~8 tiles/s**. Easy for a Jetson. **SAR doesn't need high FPS**: speed isn't the bottleneck, small targets are. Spend the headroom on resolution, tiling, upscaling, or a larger model.
 
 ---

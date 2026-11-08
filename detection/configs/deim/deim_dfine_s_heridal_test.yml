@@ -1,0 +1,28 @@
+# 2-epoch test: does adding NEW LOCATIONS (HERIDAL, 12 training locations) help on unseen places?
+#
+# Why: the model finds 99 % of 10-20 px WiSARD people in its TRAINING frames but only 6-10 % in
+# the test locations (full-frame, <= 0.5 false alarms/frame), so it memorises scenes instead of
+# learning "small person". Re-mixing the existing data never helped; only new places can.
+#
+# train_nature_heridal.json = the nature mix of deim_dfine_s_nature_test.yml + HERIDAL 2x:
+#   python -m detection.data.balance data/tiles_all/train_v2.json --out data/tiles_all/train_nature_heridal.json \
+#       --per-dataset wisard=60000 sard=25000 kios=8000 heridal=14678 \
+#       --exclude-groups people_0049 people_0050 people_0085 --seed 0
+# val_main_v2.json = val_main.json + HERIDAL val (MED, BRS, CAB); best_stg1.pth is chosen on it.
+# Compare full-frame on the WiSARD / SARD / KIOS / HERIDAL test locations with the nature test.
+#
+# Modal:  modal run --detach scripts/modal_train.py::train --cfg detection/configs/deim/deim_dfine_s_heridal_test.yml
+
+__include__: [
+  './deim_dfine_s_nature_test.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_heridal_test
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train_nature_heridal.json
+
+val_dataloader:
+  dataset:
+    ann_file: data/tiles_all/val_main_v2.json

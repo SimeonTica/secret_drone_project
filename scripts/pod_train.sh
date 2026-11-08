@@ -18,7 +18,6 @@
 #   OUT           output folder     (default: output_dir from the config file)
 # Example, second fine-tune (variables INSIDE the quotes: tmux does not pass the caller's environment):
 #   tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml INIT=outputs/deim_dfine_s_all_gpu/best_stg1.pth bash scripts/pod_train.sh'
-# For Vultr and other machines (no RunPod API, several GPUs) use scripts/vultr_train.sh.
 #   HANG_MIN      minutes without a new log line before the run counts as hung (default 30)
 #   MAX_RESTARTS  automatic resumes after a crash or hang (default 3)
 #   MAX_HOURS     hard limit for the whole script, 0 = none (default 0)
@@ -63,7 +62,8 @@ stop_pod() {
 }
 
 # DEIM is not in git (third_party/); patches/ holds our changes to it.
-for p in patches/deim_*.patch; do
+# fixed order: each patch is made on top of the previous one
+for p in patches/deim_torchvision_0.21.patch patches/deim_small_safe_zoomout.patch; do
     if (cd third_party/DEIM && git apply --check "../../$p" 2>/dev/null); then
         (cd third_party/DEIM && git apply "../../$p") && say "applied $p"
     fi

@@ -1,0 +1,24 @@
+# 2-epoch test: nature mix + HERIDAL 2x + NOMAD 3x (more locations AND more small people).
+#
+# NOMAD (CC BY 4.0): 1,300 thinned frames (3 per actor x altitude, 1 at 10 m), people at a median
+# of 36 px in the tiles; train locations School, Lake, GolfCourse, Quarry, Field.
+#   python -m detection.data.balance data/tiles_all/train_v3.json --out data/tiles_all/train_nature_v3.json \
+#       --per-dataset wisard=60000 sard=25000 kios=8000 heridal=14678 nomad=9189 \
+#       --exclude-groups people_0049 people_0050 people_0085 --seed 0
+# val_main_v3.json = val_main_v2.json + NOMAD val (Paintball). Compare with deim_dfine_s_heridal_test.yml.
+#
+# Modal:  modal run --detach scripts/modal_train.py::train --cfg detection/configs/deim/deim_dfine_s_v3_test.yml
+
+__include__: [
+  './deim_dfine_s_nature_test.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_v3_test
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train_nature_v3.json
+
+val_dataloader:
+  dataset:
+    ann_file: data/tiles_all/val_main_v3.json

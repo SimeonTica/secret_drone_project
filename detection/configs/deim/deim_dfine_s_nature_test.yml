@@ -1,0 +1,29 @@
+# 2-epoch test: training mix and checkpoint choice aimed at nature / search footage.
+#
+# Why: KIOS val is one dense crowd scene (people_0008, median 11 px, low-resolution frames) holding
+# 47 % of all val people, so val.json AP mostly measured crowds. Real search footage has few,
+# scattered people.
+#
+# train_nature.json (detection/data/balance.py, seed 0), 93,000 tiles:
+#   WiSARD 60,000 (0.95x), SARD 25,000 (3.2x), KIOS 8,000 (0.56x, crowd scenes
+#   people_0049/0050/0085 left out). KIOS is capped at <= 30 % of the boxes (its tiles hold
+#   ~3 people each, 15,000 KIOS tiles would have been 44 %).
+# val_main.json: all WiSARD val + a random 1/8 of the KIOS val tiles (KIOS = 10 % of val people).
+#   best_stg1.pth is chosen on this.
+#
+# Same start, warm-up, LR and no augmentation as deim_dfine_s_vis_test.yml / deim_dfine_s_bal_test.yml.
+# Run on the pod with:  tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_nature_test.yml bash scripts/pod_test.sh'
+
+__include__: [
+  './deim_dfine_s_vis_test.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_nature_test
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train_nature.json
+
+val_dataloader:
+  dataset:
+    ann_file: data/tiles_all/val_main.json

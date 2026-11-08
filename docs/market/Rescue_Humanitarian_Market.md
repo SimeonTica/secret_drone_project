@@ -32,6 +32,13 @@ The sweet spot is where **rescue + GPS jamming + weak coverage** overlap. There 
 | Avy (NL), Everdrone (SE) | Emergency-response drone networks, AED delivery. | Urban/suburban, GPS-dependent. |
 | Wingcopter (DE), Zipline (US) | Humanitarian/medical delivery. | Delivery only, no search, GPS-dependent. |
 | Lifeseeker (ES) | Phone detection payload. | A component: potential partner. |
+| Eagle Eyes (software) | Person detection live in the pilot app + desktop scanner, CalTopo integration; "150+ SAR, fire and police teams". | Runs on the phone/PC, not onboard; no published detection rates. Closest software competitor. |
+| ADIAT (Texas SAR, free) | Desktop/live-stream "AI Person Detector" (v2.1, 2026) for SAR imagery. | Free: run it on our test sets for a direct comparison. |
+| SARUAV (PL) | Post-flight photo analysis with neural networks; one documented real find (2021). | No published rates, no onboard detection. |
+| Loc8 | Colour / thermal anomaly flagging, no learning. | Older approach. |
+| DJI onboard detection (Matrice 4 / 30 series) | Generic person/vehicle detection in DJI's software. | DJI-only, not tuned for small/hidden people. |
+
+**Detection software, as of 2026-11:** no product publishes recall at a fixed false-alarm rate on unseen locations. Papers often report AP50 on random frame splits (neighbouring video frames in train and test), which overstates results. Our selling point: onboard, no link needed, and honestly measured (see `Person_Detection_Plan.md`, findings 2026-11-08).
 | Unknown Romanian makers (Rânca dock drone, Sinaia delivery drone) | Local pilots. | Find out who; could be partners. |
 
 ## Can we make money? Honest answer
@@ -68,6 +75,9 @@ Rough path: grants + module pilots in year 1 → first paid rescue-service pilot
 - [Dock drone patrolling ski slopes (Puterea)](https://www.puterea.ro/?p=460472)
 - [Sinaia supply drone for lost hikers (Profit.ro)](https://profit.ro/perspective/premiera-nationala-in-sinaia-o-drona-va-ajuta-turistii-rataciti-pe-munte-le-va-duce-alimente-si-truse-de-prim-ajutor-21231623)
 - [Sinaia supply drone (Digi24)](https://www.digi24.ro/stiri/actualitate/premiera-nationala-in-sinaia-o-drona-va-ajuta-turistii-rataciti-pe-munte-le-va-duce-alimente-si-truse-de-prim-ajutor-2391249)
+- [Eagle Eyes](https://www.eagleeyessearch.com/) and [its tool comparison](https://www.eagleeyessearch.com/blog/comparison)
+- [ADIAT, Texas Search and Rescue](https://www.texsar.org/automated-drone-image-analysis-tool/)
+- [Open Problems in Computer Vision for Wilderness SAR (SARUAV case)](https://arxiv.org/pdf/2307.14527)
 - [Lifeseeker innovation award (Commercial UAV News)](https://www.commercialuavnews.com/centum-s-lifeseeker-wins-innovation-spotlight-at-commercial-uav-expo)
 - [UNIBO avalanche drone test](https://www.unibo.it/it/ricerca/@@multilingual-selector/dcc87bf56c83417597baedb3081711a4/en)
 - [TUM: locating avalanche victims with a drone](https://webarchiv.typo3.tum.de/EI/ls-rcs/rcs/vortraege/startseitenoarchsingleview/article/locating-avalanche-victims-with-a-drone-using-electromagnetic-beacons/index.html)
