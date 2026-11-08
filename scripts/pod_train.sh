@@ -14,6 +14,11 @@
 #
 # Settings (environment variables):
 #   CFG           config            (default: detection/configs/deim/deim_dfine_s_all_gpu.yml)
+#   INIT          starting weights for a new run (default: outputs/deim_dfine_s_kios_32e/best_stg1.pth)
+#   OUT           output folder     (default: output_dir from the config file)
+# Example, second fine-tune (variables INSIDE the quotes: tmux does not pass the caller's environment):
+#   tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml INIT=outputs/deim_dfine_s_all_gpu/best_stg1.pth bash scripts/pod_train.sh'
+# For Vultr and other machines (no RunPod API, several GPUs) use scripts/vultr_train.sh.
 #   HANG_MIN      minutes without a new log line before the run counts as hung (default 30)
 #   MAX_RESTARTS  automatic resumes after a crash or hang (default 3)
 #   MAX_HOURS     hard limit for the whole script, 0 = none (default 0)
@@ -24,7 +29,10 @@ cd /workspace/Drone_Secret_Project
 export $(tr '\0' '\n' < /proc/1/environ | grep '^RUNPOD_' | xargs)
 
 CFG=${CFG:-detection/configs/deim/deim_dfine_s_all_gpu.yml}
-OUT=outputs/deim_dfine_s_all_gpu
+INIT=${INIT:-outputs/deim_dfine_s_kios_32e/best_stg1.pth}     # starting weights (-t) for a new run
+# output_dir as set in the config file itself (each of our configs sets it)
+OUT=${OUT:-$(sed -n 's|^output_dir:[[:space:]]*\(\./\)\{0,1\}\([^[:space:]#]*\).*|\2|p' "$CFG" | head -1)}
+[ -n "$OUT" ] || { echo "no output_dir in $CFG, set OUT=..."; exit 1; }
 HANG_MIN=${HANG_MIN:-30}
 MAX_RESTARTS=${MAX_RESTARTS:-3}
 MAX_HOURS=${MAX_HOURS:-0}
@@ -83,7 +91,7 @@ while true; do
     if [ -n "$PID" ]; then
         say "training already running (pid $PID), watching it"
     else
-        if [ -f "$OUT/last.pth" ]; then START=(-r "$OUT/last.pth"); else START=(-t outputs/deim_dfine_s_kios_32e/best_stg1.pth); fi
+        if [ -f "$OUT/last.pth" ]; then START=(-r "$OUT/last.pth"); else START=(-t "$INIT"); fi
         say "starting training: $CFG ${START[*]}"
         PYTHONUNBUFFERED=1 python third_party/DEIM/train.py -c "$CFG" --use-amp --seed 0 "${START[@]}" >> "$LOG" 2>&1 &
         PID=$!

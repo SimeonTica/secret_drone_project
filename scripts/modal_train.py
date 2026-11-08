@@ -1,0 +1,236 @@
+"""Train DEIM on Modal (modal.com): serverless GPUs, Starter plan = $30 free credit per month.
+
+Everything lives in one Modal Volume ("drone-train"):
+    /tiles_all.tar                     the training tiles as ONE tar (125k small files upload and
+                                       read badly one by one; each run unpacks it to local SSD)
+    /outputs/<run>/...                 checkpoints and logs, same layout as outputs/ locally
+                                       (starting weights are uploaded here too, so INIT paths
+                                       are the same as on the PC / RunPod)
+
+One-time setup (PowerShell, conda env "drone"):
+    pip install modal
+    modal setup                                         # opens the browser, logs you in
+
+Commands (from the repo root):
+    # 1. upload tiles (~22 GB, packs data/tiles_all into a tar first; needs ~23 GB free disk)
+    modal run scripts/modal_train.py::upload_tiles
+    # 2. upload starting weights (any local .pth, keeps its path under outputs/)
+    modal run scripts/modal_train.py::upload_weights --path outputs/deim_dfine_s_all_gpu/best_stg1.pth
+    # 3. train (--detach: keeps running when you close the terminal)
+    modal run --detach scripts/modal_train.py::train --cfg detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml --init outputs/deim_dfine_s_all_gpu/best_stg1.pth
+    # 4. progress: last log lines + val AP per epoch
+    modal run scripts/modal_train.py::status --run deim_dfine_s_all_lowlr
+    # 5. download best/last checkpoints and logs into outputs/<run>/
+    modal run scripts/modal_train.py::download --run deim_dfine_s_all_lowlr
+    # list what is in the volume
+    modal volume ls drone-train /outputs
+
+Stopping a run: the Modal dashboard (Apps → drone-train → Stop), or `modal app stop drone-train`.
+Billing stops with the container; the Volume itself is free up to a generous size.
+
+Crash or preemption: the function is retried (up to 2 times) and resumes from last.pth in the
+Volume. Checkpoints are committed to the Volume every 10 min and at the end.
+
+Cost: GPU + CPU + RAM are billed per second. Set GPU below; L40S (48 GB) is the cheapest card
+that is clearly faster than a T4. Check prices at modal.com/pricing before a long run.
+"""
+from __future__ import annotations
+
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+
+import modal
+
+GPU = "L40S"          # "A100-40GB", "H100", ... (see modal.com/pricing)
+# CPU and RAM are billed per core / GB, so keep them small. The configs ask for 12 DataLoader
+# workers (RunPod had 48 cores); here the worker count is overridden to fit the cores.
+# On RunPod the step took 0.38 s with only 0.05 s waiting for data, so a few workers suffice
+# (the low-LR config has no MixUp / zoom-out, which makes loading cheaper). If train.log shows
+# "data:" well above ~0.1 s per step, the GPU is waiting: raise CPUS and WORKERS together.
+CPUS = 6.0
+WORKERS = 5           # train DataLoader workers (one core left for the main process)
+VAL_WORKERS = 4
+MEMORY_MB = 24 * 1024
+TIMEOUT_H = 24        # Modal's maximum per function call
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+REMOTE_REPO = "/root/proj"
+VOL_PATH = "/vol"
+TILES_TAR = "tiles_all.tar"
+
+app = modal.App("drone-train")
+vol = modal.Volume.from_name("drone-train", create_if_missing=True)
+
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("libgl1", "libglib2.0-0", "tar")
+    # torch 2.8 / torchvision 0.23 (cu128 wheels): needs patches/deim_torchvision_0.21.patch,
+    # which is already applied in the local third_party/DEIM that is copied in below.
+    .pip_install("torch==2.8.0", "torchvision==0.23.0")
+    .pip_install_from_requirements(str(REPO / "third_party/DEIM/requirements.txt"))
+    # code only: no data/, outputs/, weights/ (those come from the Volume)
+    .add_local_dir(REPO / "detection", f"{REMOTE_REPO}/detection", ignore=["**/__pycache__"])
+    .add_local_dir(REPO / "patches", f"{REMOTE_REPO}/patches")
+    .add_local_dir(REPO / "third_party/DEIM", f"{REMOTE_REPO}/third_party/DEIM",
+                   ignore=["**/__pycache__", ".git", "outputs", "output"])
+    .add_local_dir(REPO / "third_party/RT-DETR-main/D-FINE/weight/hgnetv2",
+                   f"{REMOTE_REPO}/third_party/RT-DETR-main/D-FINE/weight/hgnetv2")
+)
+
+
+def _output_dir(cfg: str) -> str:
+    """output_dir as written in the config file (each of our configs sets it)."""
+    for line in (pathlib.Path(REMOTE_REPO) / cfg).read_text(encoding="utf-8").splitlines():
+        if line.startswith("output_dir:"):
+            return line.split(":", 1)[1].split("#")[0].strip().removeprefix("./")
+    raise ValueError(f"{cfg} sets no output_dir")
+
+
+@app.function(image=image, gpu=GPU, cpu=CPUS, memory=MEMORY_MB, volumes={VOL_PATH: vol},
+              # local disk: Modal's default (512 GiB, also its minimum) easily holds the 22 GB of tiles
+              timeout=TIMEOUT_H * 3600,
+              retries=modal.Retries(max_retries=2, initial_delay=30.0))
+def train_remote(cfg: str, init: str, extra: list[str] | None = None) -> str:
+    import resource
+    import shutil
+
+    repo = pathlib.Path(REMOTE_REPO)
+    vol_root = pathlib.Path(VOL_PATH)
+    # DataLoader workers pass tensors through file descriptors; 1024 is too few.
+    resource.setrlimit(resource.RLIMIT_NOFILE, (65536, 65536))
+
+    # Tiles: unpack the tar from the Volume to the container's local SSD (fast random reads).
+    tiles = pathlib.Path("/tmp/data")
+    if not (tiles / "tiles_all" / "train_all.json").exists():
+        t0 = time.time()
+        print("unpacking tiles ...", flush=True)
+        tiles.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "-xf", str(vol_root / TILES_TAR), "-C", str(tiles)], check=True)
+        print(f"unpacked in {time.time() - t0:.0f} s", flush=True)
+    (repo / "data").mkdir(exist_ok=True)
+    link = repo / "data" / "tiles_all"
+    if not link.exists():
+        link.symlink_to(tiles / "tiles_all")
+    # Outputs straight into the Volume, so checkpoints survive the container.
+    (vol_root / "outputs").mkdir(exist_ok=True)
+    if (repo / "outputs").is_symlink() or (repo / "outputs").exists():
+        shutil.rmtree(repo / "outputs", ignore_errors=True)
+    (repo / "outputs").symlink_to(vol_root / "outputs")
+
+    out = repo / _output_dir(cfg)
+    out.mkdir(parents=True, exist_ok=True)
+    last = out / "last.pth"
+    start = ["-r", str(last)] if last.exists() else ["-t", init]
+    cmd = [sys.executable, "third_party/DEIM/train.py", "-c", cfg, "--use-amp", "--seed", "0",
+           *start, "-u", f"train_dataloader.num_workers={WORKERS}",
+           f"val_dataloader.num_workers={VAL_WORKERS}", *(extra or [])]
+    print("running:", " ".join(cmd), flush=True)
+
+    # Commit the Volume every 10 min so status/download see fresh checkpoints and logs.
+    done = threading.Event()
+
+    def committer():
+        while not done.wait(600):
+            try:
+                vol.commit()
+            except Exception as e:          # never kill the training for a failed commit
+                print("volume commit failed:", e, flush=True)
+
+    threading.Thread(target=committer, daemon=True).start()
+    with open(out / "train.log", "a", encoding="utf-8") as log:
+        proc = subprocess.Popen(cmd, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1, env={**__import__("os").environ,
+                                                            "PYTHONUNBUFFERED": "1",
+                                                            # torch's CPU thread pool: match the
+                                                            # cores, no oversubscription
+                                                            "OMP_NUM_THREADS": str(int(CPUS))})
+        for line in proc.stdout:            # to the Modal log (dashboard / terminal) and the file
+            print(line, end="", flush=True)
+            log.write(line)
+        code = proc.wait()
+    done.set()
+    vol.commit()
+    if code != 0:
+        raise RuntimeError(f"training exited with code {code}; see {out}/train.log")  # → retry
+    return f"finished: {out}"
+
+
+@app.function(image=image, volumes={VOL_PATH: vol}, timeout=600)
+def status_remote(run: str, lines: int = 15) -> str:
+    import json
+    vol.reload()
+    out = pathlib.Path(VOL_PATH) / "outputs" / run
+    if not out.exists():
+        return f"no run {run} in the volume (yet)"
+    rep = []
+    log = out / "train.log"
+    if log.exists():
+        tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+        rep += ["--- train.log (last lines)"] + [t[:220] for t in tail]
+    stats = out / "log.txt"
+    if stats.exists():
+        rep.append("--- val per epoch: epoch  AP  AP50  AP_small")
+        for d in map(json.loads, stats.read_text().splitlines()):
+            b = d["test_coco_eval_bbox"]
+            rep.append(f"{d['epoch']:5d}  {b[0]:.3f}  {b[1]:.3f}  {b[3]:.3f}")
+    rep.append("--- files: " + " ".join(sorted(p.name for p in out.iterdir())))
+    return "\n".join(rep)
+
+
+@app.local_entrypoint()
+def upload_tiles(src: str = "data/tiles_all"):
+    """Pack data/tiles_all (train_all.json, val*.json, images/) into one tar and upload it."""
+    src_p = REPO / src
+    tar_p = REPO / "data" / TILES_TAR
+    if not tar_p.exists():
+        print(f"packing {src_p} → {tar_p} (once; delete the tar afterwards if disk is short) ...")
+        members = ["tiles_all/train_all.json", "tiles_all/val.json", "tiles_all/images/train",
+                   "tiles_all/images/train_ir", "tiles_all/images/val"]
+        members += [f"tiles_all/{p.name}" for p in src_p.glob("val_*.json")]
+        subprocess.run(["tar", "-cf", str(tar_p), "-C", str(src_p.parent), *members], check=True)
+    print(f"uploading {tar_p.stat().st_size / 1e9:.1f} GB to volume drone-train:/{TILES_TAR} ...")
+    t0 = time.time()
+    with vol.batch_upload(force=True) as batch:
+        batch.put_file(str(tar_p), f"/{TILES_TAR}")
+    print(f"done in {(time.time() - t0) / 60:.1f} min")
+
+
+@app.local_entrypoint()
+def upload_weights(path: str):
+    """Upload a local checkpoint, keeping its path (outputs/... → /outputs/... in the volume)."""
+    p = pathlib.Path(path)
+    rel = p.as_posix() if not p.is_absolute() else p.relative_to(REPO).as_posix()
+    with vol.batch_upload(force=True) as batch:
+        batch.put_file(str(REPO / rel), f"/{rel}")
+    print(f"uploaded {rel}")
+
+
+@app.local_entrypoint()
+def train(cfg: str = "detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml",
+          init: str = "outputs/deim_dfine_s_all_gpu/best_stg1.pth"):
+    """Start a training (use `modal run --detach ...` so it survives closing the terminal)."""
+    print(train_remote.remote(cfg, init))
+
+
+@app.local_entrypoint()
+def status(run: str = "deim_dfine_s_all_lowlr", lines: int = 15):
+    print(status_remote.remote(run, lines))
+
+
+@app.local_entrypoint()
+def download(run: str = "deim_dfine_s_all_lowlr", all_checkpoints: bool = False):
+    """Download best_stg*.pth, last.pth and logs of a run into outputs/<run>/."""
+    dest = REPO / "outputs" / run
+    dest.mkdir(parents=True, exist_ok=True)
+    for entry in vol.listdir(f"/outputs/{run}"):
+        name = pathlib.PurePosixPath(entry.path).name
+        keep = name.startswith("best_") or name in ("last.pth", "log.txt", "train.log") \
+            or (all_checkpoints and name.endswith(".pth"))
+        if not keep or entry.type != modal.volume.FileEntryType.FILE:
+            continue
+        with open(dest / name, "wb") as f:
+            vol.read_file_into_fileobj(f"/outputs/{run}/{name}", f)
+        print(f"downloaded {name} ({(dest / name).stat().st_size / 1e6:.0f} MB)")

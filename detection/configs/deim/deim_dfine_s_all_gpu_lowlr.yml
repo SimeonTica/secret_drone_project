@@ -1,0 +1,76 @@
+# Second fine-tune on ALL datasets, from the best checkpoint of deim_dfine_s_all_gpu.yml (its epoch 0).
+#
+# Why: in deim_dfine_s_all_gpu.yml, val AP was best right after epoch 0 (0.218: low warm-up LR,
+# no augmentation) and then fell to 0.175 by epoch 22 while the training loss kept falling. Both val
+# parts got worse (KIOS 0.118 → 0.099, WiSARD 0.290 → 0.237) and small people the most
+# (AP small 0.114 → 0.077, large only 0.611 → 0.576). So: smaller steps, and no augmentation
+# that changes the scale of the people.
+#
+# Changes from deim_dfine_s_all_gpu.yml:
+#   - LR / 4 (backbone 5e-5, rest 1e-4): the model is already trained; the full DEIM LR (from
+#     COCO training) moved it away from the good epoch-0 state.
+#   - No scale-changing augmentation:
+#       RandomZoomOut removed (shrinks people: 12 px → 8 px at 1.5×)
+#       multi-scale training off (base_size_repeat: null; DEIM trained at 480-800 px, i.e. people
+#       down to 0.75×). Inference runs on 640 tiles at native scale, so training does too.
+#       MixUp off (blends two images: faint "ghost" people, no help for 12-px people).
+#     Kept: photometric distortion (light / colour / thermal contrast), horizontal flip,
+#     RandomIoUCrop at p 0.5 (zooms IN only, people get bigger, never smaller).
+#   - 24 epochs (DEIM rule flat = 4 + stop / 2 → 14):
+#       epochs  0-1   no augmentation (warm-up)
+#       epochs  2-13  augmentation, LR flat
+#       epochs 14-19  augmentation, LR cosine decay
+#       epochs 20-23  no augmentation (finish on clean tiles)
+#     RTX 5090: ~25 min per epoch → ~10 h (~$12 at $1.20/h). 2x L40S (torchrun, vultr_train.sh): ~6 h.
+#     The best epoch on val is kept (best_stg1/2.pth), so a long schedule costs time, never quality.
+#
+# RunPod (/workspace/Drone_Secret_Project):
+#   tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml INIT=outputs/deim_dfine_s_all_gpu/best_stg1.pth bash scripts/pod_train.sh'
+# Vultr / other servers (repo anywhere, 1 or more GPUs):
+#   tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml INIT=outputs/deim_dfine_s_all_gpu/best_stg1.pth bash scripts/vultr_train.sh'
+#   (both read output_dir from the config; on a crash they resume from its last.pth)
+# Direct:
+#   python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml --use-amp --seed 0 -t outputs/deim_dfine_s_all_gpu/best_stg1.pth
+
+__include__: [
+  './deim_dfine_s_all_gpu.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_all_lowlr
+
+train_dataloader:
+  dataset:
+    transforms:
+      ops:                            # replaces the whole list
+        - {type: RandomPhotometricDistort, p: 0.5}
+        - {type: RandomIoUCrop, p: 0.5}
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: RandomHorizontalFlip}
+        - {type: Resize, size: [640, 640], }
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: ConvertPILImage, dtype: 'float32', scale: True}
+        - {type: ConvertBoxes, fmt: 'cxcywh', normalize: True}
+      policy:
+        epoch: [2, 14, 20]
+  collate_fn:
+    mixup_prob: 0.0
+    mixup_epochs: [2, 14]
+    base_size_repeat: null            # no multi-scale: every batch at 640
+    stop_epoch: 20                    # still needed: DEIM saves last.pth / best_stg1 by it
+
+epoches: 24
+flat_epoch: 14
+no_aug_epoch: 4
+
+optimizer:
+  type: AdamW
+  params:
+    -
+      params: '^(?=.*backbone)(?!.*bn).*$'
+      lr: 0.00005
+    -
+      params: '^(?=.*(?:norm|bn)).*$'
+      weight_decay: 0.
+  lr: 0.0001
+  betas: [0.9, 0.999]
+  weight_decay: 0.0001

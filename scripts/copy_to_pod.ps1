@@ -16,6 +16,7 @@ a single SSH connection is limited by the latency to the pod, not by your upload
 Usage (from the repo root, in PowerShell):
   .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445
   .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445 -Key $HOME\.ssh\id_rsa -SkipTiles   # code + weights only
+  .\scripts\copy_to_pod.ps1 -PodHost <vultr ip> -Port 22 -Dest /root/Drone_Secret_Project           # Vultr (no /workspace)
 
 Then on the pod:
   cd /workspace/Drone_Secret_Project
@@ -45,6 +46,10 @@ $code = @("detection", "tests", "scripts", "patches", "README.md", ".gitignore",
           "outputs/deim_dfine_s_kios_32e/best_stg1.pth")
 $tiles = @("data/tiles_all/train_all.json", "data/tiles_all/val.json",
            "data/tiles_all/images/train", "data/tiles_all/images/train_ir", "data/tiles_all/images/val")
+
+# Starting checkpoints of later runs, copied when they exist locally (download them from the
+# previous machine first), e.g. the epoch-0 best of the first all-data run for the low-LR fine-tune.
+foreach ($ck in @("outputs/deim_dfine_s_all_gpu/best_stg1.pth")) { if (Test-Path $ck) { $code += $ck } }
 
 foreach ($p in $code + $(if ($SkipTiles) { @() } else { $tiles })) {
     if (-not (Test-Path $p)) { throw "missing: $p (run the data steps in the README first)" }
