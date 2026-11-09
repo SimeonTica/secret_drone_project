@@ -10,7 +10,7 @@ import numpy as np
 
 from detection.models.base import Detections, Detector
 from detection.pipeline.merge import merge, touches_inner_edge
-from detection.pipeline.tiler import THERMAL_WIDTH, make_tiles, tile_src_for, to_frame_coords
+from detection.pipeline.tiler import SMALL_PERSON_TARGET, THERMAL_WIDTH, make_tiles, tile_src_for, to_frame_coords
 
 
 def detect_frame(
@@ -24,6 +24,8 @@ def detect_frame(
     merge_mode: Literal["edge_aware", "greedy"] = "edge_aware",
     modality: str | None = None,
     thermal_width: int | None = THERMAL_WIDTH,
+    person_px: float | None = None,
+    small_target: float | None = SMALL_PERSON_TARGET,
 ) -> Detections:
     """Detect people in one full-resolution frame.
 
@@ -41,10 +43,12 @@ def detect_frame(
         modality: "thermal" frames narrower than `thermal_width` are upscaled to it (smaller
             source tiles), like the training tiles (tiler.THERMAL_WIDTH). An explicit
             `tile_src` wins. None or 0 disables it.
+        person_px: expected person size in this frame (scale.person_px_from_altitude);
+            visible frames below `small_target` px are upscaled (tiler.SMALL_PERSON_TARGET).
     """
     h, w = frame.shape[:2]
     out_size = detector.input_size
-    tile_src = tile_src or tile_src_for(w, out_size, modality, thermal_width)
+    tile_src = tile_src or tile_src_for(w, out_size, modality, thermal_width, person_px, small_target)
     tiles, positions = make_tiles(frame, tile_src, overlap, out_size)
 
     boxes, scores, edges = [], [], []

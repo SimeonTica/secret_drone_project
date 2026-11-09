@@ -26,6 +26,10 @@ Commands (from the repo root):
     modal run scripts/modal_train.py::download --run deim_dfine_s_all_lowlr
     # add new tiles / json lists without re-uploading tiles_all.tar (paths relative to data/)
     modal run scripts/modal_train.py::upload_extra --name heridal --paths "tiles_all/images/train_heridal,tiles_all/train_v2.json"
+    # full-frame test scoring on Modal (the laptop only waits): upload the test frames once,
+    # then score a checkpoint of a run on every test list (results -> --out/eval_<set>/<name>/)
+    modal run scripts/modal_train.py::upload_tests --lists "<dir>/test_heridal.json,<dir>/test_airesq.json"
+    modal run scripts/modal_train.py::score --run deim_dfine_s_v4_16e --ckpt checkpoint0000.pth --name v4_e00 --out <dir>
     # list what is in the volume
     modal volume ls drone-train /outputs
 
@@ -65,6 +69,7 @@ REMOTE_REPO = "/root/proj"
 VOL_PATH = "/vol"
 TILES_TAR = "tiles_all.tar"
 EXTRA_DIR = "tiles_extra"
+TESTS_TAR = "tests.tar"   # full test frames + test lists for score_remote (upload_tests)
 
 app = modal.App("drone-train")
 vol = modal.Volume.from_name("drone-train", create_if_missing=True)
@@ -76,6 +81,7 @@ image = (
     # which is already applied in the local third_party/DEIM that is copied in below.
     .pip_install("torch==2.8.0", "torchvision==0.23.0")
     .pip_install_from_requirements(str(REPO / "third_party/DEIM/requirements.txt"))
+    .pip_install("opencv-python-headless")          # full-frame scoring (score_remote)
     # code only: no data/, outputs/, weights/ (those come from the Volume)
     .add_local_dir(REPO / "detection", f"{REMOTE_REPO}/detection", ignore=["**/__pycache__"])
     .add_local_dir(REPO / "patches", f"{REMOTE_REPO}/patches")
@@ -190,6 +196,88 @@ def status_remote(run: str, lines: int = 15) -> str:
             rep.append(f"{d['epoch']:5d}  {b[0]:.3f}  {b[1]:.3f}  {b[3]:.3f}")
     rep.append("--- files: " + " ".join(sorted(p.name for p in out.iterdir())))
     return "\n".join(rep)
+
+
+@app.function(image=image, gpu=GPU, cpu=8.0, memory=32 * 1024, volumes={VOL_PATH: vol}, timeout=3600)
+def score_remote(run: str, ckpt: str, cfg: str, sets: list[str], extra: list[str] | None = None,
+                 frames: bool = False) -> dict:
+    """Full-frame evaluation (detection.eval.evaluate) of /outputs/<run>/<ckpt> on each test list,
+    all lists in parallel on one GPU. Returns {set: summary dict}, or with `frames`
+    {set: {"summary": ..., "frames": frames.json text}} (per-frame boxes for eval.report)."""
+    import json
+    vol.reload()
+    raw = pathlib.Path("/tmp/tests")
+    if not (raw / ".unpacked").exists():
+        raw.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "-xf", str(pathlib.Path(VOL_PATH) / TESTS_TAR), "-C", str(raw)], check=True)
+        (raw / ".unpacked").touch()
+    ck = pathlib.Path(VOL_PATH) / "outputs" / run / ckpt
+    if not ck.exists():
+        raise FileNotFoundError(ck)
+    procs = {}
+    for name in sets:
+        out = pathlib.Path("/tmp/eval") / name
+        cmd = [sys.executable, "-m", "detection.eval.evaluate", "--config", cfg, "--checkpoint", str(ck),
+               "--data", str(raw / "lists" / f"test_{name}.json"), "--image-dir", str(raw / "raw"),
+               "--out", str(out), *(extra or [])]
+        procs[name] = (subprocess.Popen(cmd, cwd=REMOTE_REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True), out)
+    result = {}
+    for name, (proc, out) in procs.items():
+        log = proc.communicate()[0]
+        if proc.returncode != 0:
+            raise RuntimeError(f"{name} failed:" + chr(10) + log[-3000:])
+        summary = json.loads((out / "summary.json").read_text())
+        result[name] = {"summary": summary, "frames": (out / "frames.json").read_text()} if frames else summary
+    return result
+
+
+@app.local_entrypoint()
+def upload_tests(lists: str):
+    """Pack the full frames of some test lists (comma separated COCO files whose file_name is
+    relative to data/raw) plus the lists themselves, upload as /tests.tar (replaces it)."""
+    import json
+    import tempfile
+    paths = [pathlib.Path(p.strip()) for p in lists.split(",") if p.strip()]
+    files = sorted({img["file_name"] for p in paths for img in json.loads(p.read_text(encoding="utf-8"))["images"]})
+    missing = [f for f in files if not (REPO / "data" / "raw" / f).exists()]
+    if missing:
+        raise SystemExit(f"{len(missing)} frames not on disk, e.g. {missing[:3]}")
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    (tmp / "lists").mkdir()
+    for p in paths:
+        (tmp / "lists" / p.name).write_bytes(p.read_bytes())
+    filelist = tmp / "files.txt"
+    filelist.write_text(chr(10).join(f"raw/{f}" for f in files), encoding="utf-8")
+    tar_p = REPO / "data" / TESTS_TAR
+    subprocess.run(["tar", "-cf", str(tar_p), "-C", str(tmp), "lists"], check=True)
+    subprocess.run(["tar", "-rf", str(tar_p), "-C", str(REPO / "data"), "-T", str(filelist)], check=True)
+    print(f"uploading {len(files)} frames, {tar_p.stat().st_size / 1e9:.2f} GB to volume drone-train:/{TESTS_TAR} ...")
+    with vol.batch_upload(force=True) as batch:
+        batch.put_file(str(tar_p), f"/{TESTS_TAR}")
+    tar_p.unlink()
+    print("done")
+
+
+@app.local_entrypoint()
+def score(run: str, ckpt: str, name: str, out: str,
+          cfg: str = "detection/configs/deim/deim_dfine_s_v4_16e.yml",
+          sets: str = "wisard_every8,heridal,nomad_v2,wisard_ir_every8,airesq,airesq_bench,sard,kios",
+          extra: str = "", frames: bool = False):
+    """Score /outputs/<run>/<ckpt> on Modal; write <out>/eval_<set>/<name>/summary.json locally.
+    extra: more evaluate options, e.g. "--tile-src 320" (2x upscaled tiles).
+    frames: also write frames.json (every detection, for eval.report / looking at misses)."""
+    import json
+    result = score_remote.remote(run, ckpt, cfg, [x.strip() for x in sets.split(",") if x.strip()], extra.split(), frames)
+    for set_, summary in result.items():
+        d = pathlib.Path(out) / f"eval_{set_}" / name
+        d.mkdir(parents=True, exist_ok=True)
+        if frames:
+            (d / "frames.json").write_text(summary["frames"])
+            summary = summary["summary"]
+        (d / "summary.json").write_text(json.dumps(summary, indent=2))
+        pt = next(o for o in summary["operating_points"] if o["fa_per_frame_max"] == 0.5)
+        print(f"{set_:18s} recall@0.5FA {pt['recall']:.3f}")
 
 
 @app.local_entrypoint()

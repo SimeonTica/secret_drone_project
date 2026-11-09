@@ -150,6 +150,11 @@ python -m detection.data.tile data/splits_v3/train_airesq.json data/splits_v3/va
 ```
 - AIResQ split chosen by hand (like SARD), so test has snow and summer: test Holzgau (snow), Wertachtal (summer), Hochgrat (autumn); val Immenstadt, Scheidegg (snow); 12 locations train.
 - **Thermal frames are upscaled to 2048 px wide** (`tiler.THERMAL_WIDTH`), in training tiles, in evaluation and on the drone (`detect_frame(..., modality="thermal")`). Thermal cameras are ~640 px wide, so people are ~10 px (AIResQ benchmark median 9.9 px); AIResQ's own images are 640-px thermal upscaled ~3.2× (checked: shrinking them to 640 and back changes 0.4 grey levels). Done with smaller source tiles resized to 640 (a 640-px frame: 200-px tiles, ~12 per frame), so training and inference tiles are pixel-identical. `--thermal-width 0` switches it off.
+- **Visible frames with small people are upscaled** (`tiler.SMALL_PERSON_TARGET`, 2026-11-09): when the expected person size in a frame is below 28 px, the frame is upscaled so a typical person reaches 28 px, at most 2× (smaller source tiles, as for thermal). The model misses most visible people under 20 px, and those are almost all in frames where everyone is small (high altitude); a uniform 2× for every frame hurt the big people. On the drone the expected size comes from altitude and camera (`scale.person_px_from_altitude`, passed as `detect_frame(..., person_px=...)`); for datasets from the labels (`scale.person_px_from_labels`: median person size in the frame, empty frames take their folder's median). Training tiles for those frames, swapped into the v4 lists as `train_mix_v5` / `val_main_v5`:
+  ```powershell
+  python -m detection.data.tile data/splits_v3/train.json data/splits_v3/val.json --out data/tiles_all --small-target 28 --only-small --name-suffix _small
+  ```
+  Score with the same rule: `python -m detection.eval.evaluate ... --small-target 28` (off by default, so old numbers stay comparable).
 
 **Validation lists:** `val_main.json` = WiSARD val + a random ⅛ of the KIOS val tiles (KIOS's single crowd scene would otherwise be 47 % of val people); `val_main_v2` adds HERIDAL val, `val_main_v3` adds NOMAD val. Checkpoints are chosen on these; models are judged on full-frame test sets.
 
@@ -244,6 +249,23 @@ python -m detection.eval.report outputs/eval/kios_32e --image-dir data/raw
 - Also: recall by person size and by group, AP@0.3 and AP@0.5, seconds per frame.
 - `report.html` (next to `summary.json`) shows crops of misses (smallest first, with any sub-threshold detection nearby), false alarms (most confident first), a sample of hits and the worst full frames.
 - **Tile merging:** boxes touching an inner tile edge may be cut-off people. With `edge_aware` (default) the complete box from the neighbouring tile wins over a higher-scoring cut box and takes the group's best score; `greedy` keeps the highest score only.
+
+**Per-person recall over a search** (`detection.eval.per_person`, 2026-11-09): the rescue team gets the signal when a person is detected in *any* frame while in view, so this is the number to push towards 100 %. People are linked into tracks across the labelled video frames (no dataset has person ids; camera cuts split a person into several tracks, so it errs on the strict side); a person is found if detected at the per-frame threshold in ≥ 1 (or ≥ 2) of the evaluated frames. Needs `frames.json` (Modal: `score ... --frames`):
+```powershell
+python -m detection.eval.per_person <eval dir> --labels data/splits_v3/test.json      # WiSARD, SARD
+python -m detection.eval.per_person <eval dir> --labels data/splits_v3/test_nomad.json
+python -m detection.eval.per_person <eval dir> --labels data/splits_ir/test_ir.json   # WiSARD IR
+```
+v4 epoch 4, 0.5 false alarms per frame, people in view in ≥ 3 evaluated frames (every 8th frame), found ≥ 1×:
+
+| set | per frame | per person | 10-20 px people (per person) |
+|---|---|---|---|
+| SARD | 0.873 | 0.983 | 7/8 |
+| NOMAD (~7 frames per person) | 0.373 | 0.862 | 5/6 |
+| WiSARD visible | 0.575 | 0.723 | 2/15 |
+| WiSARD thermal | 0.637 | 0.812 | 37/47 |
+
+Visible 10-20 px people are missed in every frame, not in some (crops: many are not recognisable by eye either); thermal finds most of them. HERIDAL and AIResQ are single photos: no tracks.
 
 **Experiment tracking (local MLflow, no server):** runs go to `mlflow.db` and `mlartifacts/` (git-ignored). Log runs with `detection.tracking.run(...)`; browse them with
 ```powershell

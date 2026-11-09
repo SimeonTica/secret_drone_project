@@ -60,3 +60,4 @@ val_dataloader:
 epoches: 16
 flat_epoch: 12                        # warm-up 2,000 steps, flat LR to epoch 12, then cosine down
 no_aug_epoch: 2
+checkpoint_freq: 1                    # checkpoint00NN.pth every epoch: each epoch is scored on full frames

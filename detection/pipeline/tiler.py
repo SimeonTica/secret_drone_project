@@ -46,16 +46,41 @@ THERMAL_WIDTH = 2048
 frames. Implemented with smaller source tiles resized to the model input (no full-frame copy)."""
 
 
-def tile_src_for(width: int, out_size: int, modality: str | None, thermal_width: int | None) -> int:
-    """Source tile side for one frame: `out_size` (no scaling), except for thermal frames
-    narrower than `thermal_width`, which get proportionally smaller tiles (= upscaled).
+SMALL_PERSON_TARGET = 28
+"""Visible frames whose expected person size is below this many pixels are upscaled so a
+typical person reaches it, at most 2x (2026-11-09). The model misses most visible people under
+20 px, and these sit almost entirely in frames where *all* people are small (high altitude), so
+the scale is chosen per frame from the expected person size, never for the whole camera
+(uniform 2x hurt big people). On the drone the expected size comes from altitude and camera
+(scale.person_px_from_altitude); in training and tests from the labels
+(scale.person_px_from_labels)."""
+
+
+def tile_src_for(
+    width: int,
+    out_size: int,
+    modality: str | None,
+    thermal_width: int | None,
+    person_px: float | None = None,
+    small_target: float | None = None,
+) -> int:
+    """Source tile side for one frame: `out_size` (no scaling), except
+      - thermal frames narrower than `thermal_width`: proportionally smaller tiles (= upscaled);
+      - visible frames whose expected person size `person_px` is below `small_target`:
+        upscaled by small_target / person_px, at most 2x.
 
     >>> tile_src_for(640, 640, "thermal", 2048)   # 640-px thermal camera -> 3.2x
     200
+    >>> tile_src_for(3840, 640, "visible", 2048, person_px=14, small_target=28)   # 2x
+    320
     """
-    if modality != "thermal" or not thermal_width or width >= thermal_width:
-        return out_size
-    return max(1, round(out_size * width / thermal_width))
+    if modality == "thermal":
+        if not thermal_width or width >= thermal_width:
+            return out_size
+        return max(1, round(out_size * width / thermal_width))
+    if person_px and small_target and person_px < small_target:
+        return max(out_size // 2, round(out_size * person_px / small_target))
+    return out_size
 
 
 def make_tiles(

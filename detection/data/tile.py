@@ -13,6 +13,8 @@ Rules (Person_Detection_Technical.md, section 10.1):
     positive tile (deterministic per frame, so re-runs give identical datasets).
   - Thermal frames narrower than `thermal_width` (2048) are upscaled exactly like at
     inference: smaller source tiles resized to `tile` (tiler.THERMAL_WIDTH explains why).
+  - With `--small-target 28`, visible frames whose people are small (median below 28 px) are
+    upscaled the same way, up to 2x (tiler.SMALL_PERSON_TARGET).
   - Run it on train and val only. Test is always evaluated on FULL frames through the real
     pipeline (tiler → model → merge).
 
@@ -36,7 +38,8 @@ import cv2
 import numpy as np
 
 from detection.data.convert import CocoDataset
-from detection.pipeline.tiler import THERMAL_WIDTH, Tile, make_tiles, tile_grid, tile_src_for
+from detection.pipeline.scale import person_px_from_labels
+from detection.pipeline.tiler import SMALL_PERSON_TARGET, THERMAL_WIDTH, Tile, make_tiles, tile_grid, tile_src_for
 
 
 def clip_box(bbox: list[float], tile: Tile, width: int, height: int) -> tuple[list[float], float]:
@@ -64,16 +67,19 @@ def tile_frame(
     empty_per_positive: float = 1.5,
     seed: int = 0,
     thermal_width: int | None = THERMAL_WIDTH,
+    person_px: float | None = None,
+    small_target: float | None = None,
 ) -> list[tuple[np.ndarray, Tile, list[dict]]]:
     """Cut one frame into training tiles: (tile image, position, annotations in tile coords).
 
     Positions (`Tile`) are in frame pixels; images and boxes are in output-tile pixels
-    (`tile`), which differ only for upscaled thermal frames.
+    (`tile`), which differ only for upscaled frames: thermal, and visible frames whose expected
+    person size `person_px` is below `small_target` (tiler.SMALL_PERSON_TARGET).
     """
     h, w = frame.shape[:2]
     if (w, h) != (img["width"], img["height"]):
         raise ValueError(f"{img['file_name']}: image is {w}×{h}, json says {img['width']}×{img['height']}")
-    src = tile_src_for(w, tile, img.get("modality"), thermal_width)
+    src = tile_src_for(w, tile, img.get("modality"), thermal_width, person_px, small_target)
     scale = tile / src
     crops, tiles = make_tiles(frame, src, overlap, tile)
 
@@ -112,6 +118,8 @@ def tile_coco_dataset(
     jpeg_quality: int = 95,
     workers: int = 8,
     thermal_width: int | None = THERMAL_WIDTH,
+    small_target: float | None = None,
+    only_small: bool = False,
 ) -> dict:
     """Tile every frame of a COCO split and write tile images plus `<name>.json`.
 
@@ -120,6 +128,8 @@ def tile_coco_dataset(
         image_dir: root that `file_name` is relative to (data/raw).
         out_dir: output root (data/tiles).
         name: output name, defaults to the json's stem ("train").
+        only_small: tile only the visible frames that `small_target` upscales (to add them to
+            an existing tile set).
 
     Returns:
         The written COCO dict.
@@ -130,6 +140,14 @@ def tile_coco_dataset(
     by_image = {img["id"]: [] for img in src["images"]}
     for a in src["annotations"]:
         by_image[a["image_id"]].append(a)
+    person_px = person_px_from_labels(src["images"], src["annotations"]) if small_target else {}
+    if only_small:
+        keep = {i["id"] for i in src["images"] if i.get("modality") != "thermal"
+                and tile_src_for(i["width"], tile, i.get("modality"), thermal_width,
+                                 person_px.get(i["id"]), small_target) < tile}
+        src = {**src, "images": [i for i in src["images"] if i["id"] in keep],
+               "annotations": [a for a in src["annotations"] if a["image_id"] in keep]}
+        by_image = {i: anns for i, anns in by_image.items() if i in keep}
     img_out = out_dir / "images" / name
     img_out.mkdir(parents=True, exist_ok=True)
 
@@ -139,7 +157,8 @@ def tile_coco_dataset(
             raise FileNotFoundError(image_dir / img["file_name"])
         out = []
         for crop, t, anns in tile_frame(img, by_image[img["id"]], frame, tile, overlap,
-                                        min_visible, empty_per_positive, seed, thermal_width):
+                                        min_visible, empty_per_positive, seed, thermal_width,
+                                        person_px.get(img["id"]), small_target):
             rel = f"images/{name}/{img['id']:06d}_{Path(img['file_name']).stem}_x{t.x0}_y{t.y0}.jpg"
             if not cv2.imwrite(str(out_dir / rel), crop, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality]):
                 raise OSError(f"could not write {out_dir / rel}")
@@ -180,13 +199,20 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--thermal-width", type=int, default=THERMAL_WIDTH,
                    help="upscale thermal frames to this width, as at inference (0 = off)")
+    p.add_argument("--only-small", action="store_true", help="tile only the frames --small-target upscales")
+    p.add_argument("--name-suffix", default="", help="output name = json stem + this")
+    p.add_argument("--small-target", type=float, default=0,
+                   help=f"upscale visible frames whose people are below this size, at most 2x "
+                        f"({SMALL_PERSON_TARGET} = the drone rule; 0 = off)")
     args = p.parse_args()
     for path in args.coco_jsons:
         d = tile_coco_dataset(path, args.image_dir, args.out, tile=args.tile, overlap=args.overlap,
                               min_visible=args.min_visible, empty_per_positive=args.empty_per_positive,
-                              seed=args.seed, thermal_width=args.thermal_width or None)
+                              seed=args.seed, thermal_width=args.thermal_width or None,
+                              small_target=args.small_target or None, only_small=args.only_small,
+                              name=Path(path).stem + args.name_suffix)
         n_empty = len({i["id"] for i in d["images"]} - {a["image_id"] for a in d["annotations"]})
-        print(f"{Path(path).stem}: {len(d['images'])} tiles ({n_empty} empty), {len(d['annotations'])} boxes")
+        print(f"{Path(path).stem + args.name_suffix}: {len(d['images'])} tiles ({n_empty} empty), {len(d['annotations'])} boxes")
 
 
 if __name__ == "__main__":
