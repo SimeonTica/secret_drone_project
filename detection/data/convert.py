@@ -26,6 +26,8 @@ import re
 
 from PIL import Image as PILImage
 
+from detection.data.wisard_clean import keep_frame
+
 class Image(BaseModel):
     id: int
     file_name: str
@@ -200,8 +202,11 @@ class ConvertWiSARD(ConvertDataset):
       then measures "a place the model has never seen", like the Carpathians.
     - Labels are matched to images by exact name without the extension: FLIR thermal
       names contain dots (`...8-28-04 AM).mp4_00000.jpg`).
-    - Images without a label file, or with an empty one, are kept with no annotations
-      (valid empty frames / negatives).
+    - Images with an empty label file are kept with no annotations (valid empty frames).
+    - Frames without trustworthy labels are skipped (wisard_clean.keep_frame): images without
+      a label file, folders that were never labelled although people are in them, and the
+      unlabelled tail of folders whose labelling stopped part-way. Until 2026-11-10 these
+      were kept as empty frames, i.e. people were trained as background and scored as false alarms.
     - Image size is read from each image: sizes vary from 640×512 (thermal) to 4096×2160.
     - Visible and thermal go to separate files (`wisard_visible.json`, `wisard_thermal.json`):
       they are trained as separate models.
@@ -273,17 +278,20 @@ class ConvertWiSARD(ConvertDataset):
 
             out = per_modality[meta["modality"]]
             n_people = n_unlabelled = n_clipped_away = 0
+            raw_root = os.path.dirname(os.path.normpath(src_dir))
+            n_dropped = 0
             for stem in sorted(images):
+                if stem not in labels:
+                    n_unlabelled += 1
+                if not keep_frame(f"{dataset_dir}/{folder}/{images[stem]}", raw_root):
+                    n_dropped += 1                                         # no trustworthy labels
+                    continue
                 image_path = os.path.join(folder_path, images[stem])
                 with PILImage.open(image_path) as im:                     # header only
                     width, height = im.size
                 image_id = len(out["images"])
 
-                if stem in labels:
-                    boxes = self.read_labels(os.path.join(folder_path, labels[stem]))
-                else:
-                    boxes = []                                             # no label file: empty frame
-                    n_unlabelled += 1
+                boxes = self.read_labels(os.path.join(folder_path, labels[stem]))
                 for cx, cy, w, h in boxes:
                     bbox = self.yolo_to_coco(cx, cy, w, h, width, height)
                     if bbox is None:
@@ -297,7 +305,7 @@ class ConvertWiSARD(ConvertDataset):
                                            width=width, height=height, dataset="wisard", group=meta["group"],
                                            modality=meta["modality"], camera=meta["camera"]))
 
-            self.report[folder] = {"images": len(images), "people": n_people, "without_label_file": n_unlabelled,
+            self.report[folder] = {"images": len(images), "people": n_people, "without_label_file": n_unlabelled, "dropped": n_dropped,
                                    "boxes_outside_image": n_clipped_away,
                                    "count_txt": self._read_count(os.path.join(folder_path, "count.txt"))}
 
@@ -821,7 +829,9 @@ def main() -> None:
     elif report:
         unlabelled = sum(v["without_label_file"] for v in report.values())
         outside = sum(v["boxes_outside_image"] for v in report.values())
-        print(f"images without a label file (kept, empty): {unlabelled} | boxes entirely outside the image (dropped): {outside}")
+        dropped = sum(v.get("dropped", 0) for v in report.values())
+        print(f"images without a label file: {unlabelled} | frames skipped, no trustworthy labels: {dropped} "
+              f"| boxes entirely outside the image (dropped): {outside}")
         for folder, v in converter.count_mismatches().items():
             print(f"  count.txt differs in {folder}: ours {v['people']} people / {v['images']} images, "
                   f"count.txt {v['count_txt']['people']} / {v['count_txt']['images']}")

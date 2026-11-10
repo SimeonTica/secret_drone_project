@@ -100,7 +100,7 @@ def test_wisard_conversion(tmp_path):
     conv = ConvertWiSARD()
     written = conv.convert_to_coco(str(make_wisard(tmp_path)), str(tmp_path / "out"))
     assert sorted((p.split("\\")[-1].split("/")[-1], n, a) for p, n, a in written) == [
-        ("wisard_thermal.json", 2, 2), ("wisard_visible.json", 1, 0)]
+        ("wisard_thermal.json", 2, 2)]                                         # visible: no labels at all
 
     th = json.loads((tmp_path / "out" / "wisard_thermal.json").read_text())
     assert all((tmp_path / i["file_name"]).exists() for i in th["images"])     # paths relative to data/raw
@@ -109,9 +109,9 @@ def test_wisard_conversion(tmp_path):
     assert boxes == [[288, 204.8, 64, 102.4], [601.6, 204.8, 38.4, 102.4]]   # second one clipped at x = 640
     assert {a["image_id"] for a in th["annotations"]} == {0}                  # both boxes on the first frame
 
-    vis = json.loads((tmp_path / "out" / "wisard_visible.json").read_text())
-    assert vis["images"][0]["width"] == 3840 and vis["annotations"] == []     # image without label kept, empty
+    assert not (tmp_path / "out" / "wisard_visible.json").exists()           # image without label skipped
     assert conv.report["200717_Mission_FLIR_VIS"]["without_label_file"] == 1
+    assert conv.report["200717_Mission_FLIR_VIS"]["dropped"] == 1
     assert conv.count_mismatches() == {}                                       # matches count.txt
 
 
@@ -331,3 +331,35 @@ def test_airesq_benchmark_conversion(tmp_path):
     assert d["annotations"][0]["bbox"] == [288.0, 230.4, 64.0, 51.2]
     assert abs(d["annotations"][1]["bbox"][2] - (640 - 620.8)) < 0.01      # clipped at the edge
     assert conv.report == {"images_without_label_skipped": 1, "boxes_outside_image": 0, "empty_images": 1}
+
+
+def test_wisard_clean_rules(tmp_path):
+    from detection.data import wisard_clean as wc
+    raw = tmp_path / "raw"
+    stopped = raw / "wisard" / "210924_FHL_Enterprise_IR_0404"
+    stopped.mkdir(parents=True)
+    for i, text in enumerate(["0 0.5 0.5 0.1 0.1", "", "0 0.5 0.5 0.1 0.1", "", ""]):
+        Image.new("RGB", (8, 8)).save(stopped / f"f{i}.jpg")
+        (stopped / f"f{i}.txt").write_text(text)
+    wc._folder_state.cache_clear()
+    keep = [wc.keep_frame(f"wisard/210924_FHL_Enterprise_IR_0404/f{i}.jpg", str(raw)) for i in range(5)]
+    assert keep == [True, True, True, False, False]                            # tail after last label cut
+    assert not wc.keep_frame("wisard/210812_Hannegan_Enterprise_VIS_0053/x.jpg", str(raw))
+    assert wc.keep_frame("sard/SARD/gss1.jpg", str(raw))
+    data = {"images": [{"id": 1, "file_name": "t1.jpg", "source_file": "wisard/210924_FHL_Enterprise_IR_0404/f4.jpg"},
+                       {"id": 2, "file_name": "t2.jpg", "source_file": "wisard/210924_FHL_Enterprise_IR_0404/f0.jpg"}],
+            "annotations": [{"id": 5, "image_id": 2}]}
+    new, n_img, n_box = wc.filter_coco(data, str(raw))
+    assert [i["id"] for i in new["images"]] == [2] and n_img == 1 and n_box == 0
+
+
+def test_drop_tiles_only_listed_datasets():
+    from detection.data.drop_tiles import filter_list, tiles_to_drop
+    items = {"a.jpg": {"ds": "wisard"}, "b.jpg": {"ds": "airesq"}, "c.jpg": {"ds": "kios"}}
+    check = {"detections": {"a.jpg": [[0, 0, 5, 5, 0.6]], "b.jpg": [[0, 0, 5, 5, 0.9]], "c.jpg": [[0, 0, 5, 5, 0.3]]}}
+    drop = tiles_to_drop(check, items, 0.5)
+    assert drop == {"a.jpg"}                         # airesq kept (real false alarms), kios below 0.5
+    data = {"images": [{"id": 1, "file_name": "a.jpg"}, {"id": 2, "file_name": "c.jpg"}],
+            "annotations": [{"id": 1, "image_id": 1}, {"id": 2, "image_id": 2}]}
+    new, n = filter_list(data, drop)
+    assert n == 1 and [i["id"] for i in new["images"]] == [2] and [a["id"] for a in new["annotations"]] == [2]

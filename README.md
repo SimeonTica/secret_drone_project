@@ -186,6 +186,10 @@ python -m detection.data.merge data/tiles_all/train.json data/tiles_all/train_ir
 # train (laptop: ~6.5 h per epoch, 16 epochs; rented RTX 5090 / H100: deim_dfine_s_all_gpu.yml, batch 32, 48 epochs)
 python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all.yml --use-amp --seed 0 -t outputs/deim_dfine_s_kios_32e/best_stg1.pth
 ```
+**WiSARD label check** (`detection.data.wisard_clean`, 2026-11-10): 13 folders were never labelled (no label files, or only empty ones: `220109_Baker_Enterprise_IR_2`) although people are in them, and 3 test folders stop being labelled part-way (FHL IR_0404, FHL VIS_0407, Baker IR_1: people in the empty tail, checked by eye). Until then these frames counted as empty: people trained as background (5 train folders, 3,589 frames) and hits scored as false alarms. They are now dropped: the converter skips them, and existing split / tile lists were filtered in place (`python -m detection.data.wisard_clean <json files>`, backups in `data/backup_wisard_clean/`). `--audit` prints all folders; training folders with long empty stretches (Carnation FLIR IR, Airfield FLIR) are flagged but not yet checked.
+
+**Unlabelled people inside labelled frames** (`detection.data.drop_tiles`, 2026-11-10): v4 epoch 4 was run over all 177,090 train/val tiles on Modal (`modal run scripts/modal_train.py::check_tiles`, ~12 min L40S) and detections that overlap no label were reviewed. At score ≥ 0.5 they are mostly real unlabelled people in HERIDAL (park bystanders: only the search targets are labelled), KIOS (crowds), SARD (people in forest shade) and WiSARD (both cameras); in AIResQ and NOMAD mostly real false alarms (summit crosses, tyres, animals). The 1,652 such tiles of HERIDAL / KIOS / SARD / WiSARD were dropped from every tile list (`python -m detection.data.drop_tiles outputs/check_tiles_unlabelled.json data/tiles_all/*.json`, backups in `data/backup_drop_tiles/`, names in `data/tiles_all/dropped_unlabelled_people.txt`); AIResQ / NOMAD keep theirs as hard negatives. The model had trained on these tiles, so it finds only part of what is missing. Training on the cleaned lists: `deim_dfine_s_v6_fresh.yml` (from COCO) and `deim_dfine_s_v6_ft.yml` (from v4 epoch 4).
+
 Result: 104,019 training tiles (87,685 visible + 16,334 thermal, 22 GB), 21,581 val tiles (visible only: WiSARD's val location SkookumCreek has no thermal flight). Thermal frames (640×512) are one tile each, padded like at inference.
 
 ### Training on a rented GPU (RunPod)
@@ -194,6 +198,11 @@ Result: 104,019 training tiles (87,685 visible + 16,334 thermal, 22 GB), 21,581 
 powershell -ExecutionPolicy Bypass -File .\scripts\copy_to_pod.ps1 -PodHost <ip> -Port <port>
 ```
 ```bash
+# v6 (cleaned data): fine-tune of v4 e4 (3 epochs), then fresh from COCO (7 epochs), then the pod stops
+cd /workspace/Drone_Secret_Project && tmux new -s train 'touch /workspace/KEEP_POD_RUNNING; CFG=detection/configs/deim/deim_dfine_s_v6_ft.yml INIT=outputs/deim_dfine_s_v4_16e/checkpoint0004.pth MAX_HOURS=3 bash scripts/pod_train.sh; rm -f /workspace/KEEP_POD_RUNNING; CFG=detection/configs/deim/deim_dfine_s_v6_fresh.yml INIT=weights/deim_dfine_hgnetv2_s_coco_120e.pth MAX_HOURS=6 bash scripts/pod_train.sh'
+# full-frame scores of a pod checkpoint: put it in the Modal volume, then score (cleaned WiSARD lists: upload_lists)
+modal volume put drone-train outputs/deim_dfine_s_v6_ft/checkpoint0000.pth /outputs/deim_dfine_s_v6_ft/checkpoint0000.pth
+modal run scripts/modal_train.py::score --run deim_dfine_s_v6_ft --ckpt checkpoint0000.pth --name v6ft_e0 --out <dir> --cfg detection/configs/deim/deim_dfine_s_v6_ft.yml --frames
 # on the pod: installs, trains, resumes from last.pth after a crash/hang (3x), then stops the pod
 cd /workspace/Drone_Secret_Project && tmux new -s train 'bash scripts/pod_train.sh'
 tail -f outputs/deim_dfine_s_all_gpu/train.log
@@ -262,10 +271,26 @@ v4 epoch 4, 0.5 false alarms per frame, people in view in ≥ 3 evaluated frames
 |---|---|---|---|
 | SARD | 0.873 | 0.983 | 7/8 |
 | NOMAD (~7 frames per person) | 0.373 | 0.862 | 5/6 |
-| WiSARD visible | 0.575 | 0.723 | 2/15 |
-| WiSARD thermal | 0.637 | 0.812 | 37/47 |
+| WiSARD visible | 0.636 | 0.772 | 3/15 |
+| WiSARD thermal | 0.726 | 0.875 | 40/47 |
 
-Visible 10-20 px people are missed in every frame, not in some (crops: many are not recognisable by eye either); thermal finds most of them. HERIDAL and AIResQ are single photos: no tracks.
+WiSARD rows without the unlabelled frames (see *WiSARD label check* below; before: visible 0.575 / 0.723, thermal 0.637 / 0.812). Visible 10-20 px people are missed in every frame, not in some (crops: many are not recognisable by eye either); thermal finds most of them. HERIDAL and AIResQ are single photos: no tracks.
+
+**One alert per object** (`detection.eval.temporal`, 2026-11-10): boxes are linked into tracks and each track alerts once, so a stump the operator has dismissed does not come back every frame; at the same number of false alerts to check, the threshold can go lower. Per-person recall at 50 false alerts per 100 processed frames, every box alerts → one alert per object: WiSARD visible 0.772 → 0.832, thermal 0.875 → 0.896 (at 20: 0.792 → 0.865), SARD 0.983 (same). Re-scoring boxes by their track history did not help: false alarms are as persistent as people. Needs continuous video (not NOMAD).
+
+**Miss review** (`detection.eval.misses`, 2026-11-10): every person never found over a search (in view in >= 3 frames, 0.5 false alarms per frame) gets a crop on a contact sheet (label green, model boxes red with score) plus size, best score, contrast and distance to the edge in `misses.json`: `python -m detection.eval.misses <eval dir> --labels data/splits_v3/test.json`. v4 epoch 4: 46 missed (WiSARD visible 23 of 101, thermal 12 of 96, SARD 2 of 119, NOMAD 9 of 65). 35 of them had a box in the right place below the threshold. Visible: mostly 16–24 px people on the FHL cliff flight (VIS_0401), often two standing together under one box; a few under canopy; 3 clear misses (crouching people in snow, a person on rocks). Thermal: mostly 9–12 px warm blobs scored 0.15–0.42 (threshold 0.46). NOMAD: people in tree shade or lying down; every actor missed at 50–90 m is found lower down. This led to the re-look idea in `Person_Detection_Plan.md` (D7b).
+
+**Software re-look** (`detection.eval.relook` + `modal run scripts/modal_train.py::relook`, 2026-11-10): every box below the alert threshold (score >= 0.05) is cut out of the same frame, scaled so it is 48 px, re-scored, and alerts if the re-look score is >= 0.4. Per person, v4 epoch 4: WiSARD visible 0.772 -> 0.851 at 0.65 false alarms per frame (first look alone needs 2 FA/frame for 0.851), thermal 0.875 -> 0.917 at 1.1 (first look: 2.0), SARD 0.983 -> 0.992, NOMAD 0.862 -> 0.923 at 1.2. Details and caveats in `Person_Detection_Plan.md` (D7b).
+
+**Cross-camera check** (`detection.eval.cross_camera`, 2026-11-10): on the 4 paired WiSARD flights each candidate's spot is mapped into the other camera at the same moment and scored there (`modal run scripts/modal_train.py::relook --images ...`). Thermal confirms 97 % of real visible alerts and only 29 % of false ones; visible confirms only 79 % of real thermal alerts (canopy, tiny people) and 39 % of real thermal queue candidates. So: visible candidates need thermal agreement, thermal candidates are only ranked by visible agreement. Details in `Person_Detection_Plan.md` (D7b).
+```powershell
+python -m detection.eval.temporal <eval dir> --labels data/splits_v3/test.json
+```
+
+**Visible + thermal together** (`detection.eval.paired`): WiSARD's Enterprise flights record both cameras at once; thermal pixels map onto visible ones by a fixed affine (≈ 1.95×, same frame index, ~11 px residual), people are linked across the cameras, and a person counts as found if either camera finds them. 4 flights, 87 people, 0.5 false alarms per frame per camera: visible 0.483, thermal 0.644, **either 0.770** (2.0 each: 0.586 / 0.690 / 0.828). Many thermal-only finds are people under canopy, invisible in the visible image.
+```powershell
+python -m detection.eval.paired <visible eval dir> <thermal eval dir>
+```
 
 **Experiment tracking (local MLflow, no server):** runs go to `mlflow.db` and `mlartifacts/` (git-ignored). Log runs with `detection.tracking.run(...)`; browse them with
 ```powershell

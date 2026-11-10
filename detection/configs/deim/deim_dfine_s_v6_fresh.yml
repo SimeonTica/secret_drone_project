@@ -1,0 +1,47 @@
+# v6 FRESH (2026-11-10): same data idea and augmentation as v4, but on the CLEANED lists and
+# from the public COCO weights, so nothing learned from unlabelled people carries over:
+#   - WiSARD frames without labels dropped (detection.data.wisard_clean: 13 never-labelled
+#     folders + unlabelled tails of 3 test folders)
+#   - 1,652 tiles with an unlabelled person dropped (detection.data.drop_tiles, found by
+#     scripts/modal_train.py::check_tiles with v4 e4: HERIDAL bystanders, KIOS crowds, SARD,
+#     WiSARD); AIResQ / NOMAD keep their flagged tiles (real false alarms = hard negatives)
+# All earlier checkpoints (KIOS -> all_gpu -> v4) were trained on the uncleaned lists, hence COCO.
+#
+# Budget: ~40 min per epoch on an RTX 5090 (batch 32), 7 epochs ~ 5 h. Compared with
+# deim_dfine_s_v6_ft (fine-tune of v4 e4 on the same cleaned data); keep whichever has the
+# better per-person recall on the full-frame test sets. Stop rule as always: 2 epochs without
+# a better full-frame score.
+#
+# RunPod: tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_v6_fresh.yml INIT=weights/deim_dfine_hgnetv2_s_coco_120e.pth bash scripts/pod_train.sh'
+
+__include__: [
+  './deim_dfine_s_v4_16e.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_v6_fresh
+
+train_dataloader:
+  dataset:
+    transforms:
+      policy:
+        epoch: [0, 6, 6]              # augmentation epochs 0-5, last epoch without
+  collate_fn:
+    mixup_epochs: [0, 6]
+    stop_epoch: 6
+
+epoches: 7
+flat_epoch: 3                         # full LR for epochs 0-2, then cosine decay
+no_aug_epoch: 1                       # minimum LR in the last (no-aug) epoch
+
+optimizer:                            # COCO start: the normal fine-tune LR of deim_dfine_s_all_gpu
+  type: AdamW
+  params:
+    -
+      params: '^(?=.*backbone)(?!.*bn).*$'
+      lr: 0.0002
+    -
+      params: '^(?=.*(?:norm|bn)).*$'
+      weight_decay: 0.
+  lr: 0.0004
+  betas: [0.9, 0.999]
+  weight_decay: 0.0001
