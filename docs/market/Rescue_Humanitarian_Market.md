@@ -10,7 +10,21 @@ Researched 2026-10-30. Goes with `Product_Vision.md`. Older research (`Civilian_
    → Good news: the demand is real and Salvamont is open to new technology. Bad news: we're not the first; we need to find out who built these (possible partners or competitors).
 3. **Phone detection exists as a product:** Lifeseeker (Centum, Spain) finds phones without coverage from the air; vendor claims 1,000+ rescues, 25 countries. Avalanche-beacon drones are still research (Univ. of Bologna, TUM). → Phase 3: partner/integrate rather than build.
 4. **Humanitarian drones in conflict zones: no operational programme found (2026).** WFP's autonomous delivery work (AHEAD, with DLR) is ground robots. Armed drones are attacking aid convoys in Ukraine and Sudan; the ICRC warns drones make communities "paranoid". Experts (e.g. Nathaniel Raymond, Yale, co-author of humanitarian drone guidelines) argued drone aid delivery in Ukraine would add risk without much benefit. → Phase 4 is a long-term mission, not a market we can sell into now.
-5. **EU funding fits well:** Horizon Europe topic **HORIZON-CL3-2026-01-DRS-03** ("innovative tools… for search and rescue in hazardous conditions", explicitly mentions autonomous drones). Deadline **5 Nov 2026**: too soon for us, but this topic family recurs. Plan to join a consortium for the next call.
+5. **Selling point: speed against ground teams, and it scales** (estimates 2026-11-11, to be checked with Salvamont's own numbers):
+
+   | 1 km² searched by | Time | Notes |
+   |---|---|---|
+   | 10-person ground line, open meadow (30–50 m spacing, ~2 km/h) | ~1.5–2 h | + 1–3 h approach walk in the mountains |
+   | 10-person ground line, forest (~20 m spacing, ~1 km/h) | ~5–8 h | rule of thumb: 20–100 searcher-hours per km² of forest |
+   | 10-person careful grid, dense or steep forest (5–10 m spacing) | ~20–30 h | needed for an unresponsive person |
+   | **One drone at 50 m, 8 m/s** (visible strip ~72 m) | **~20–30 min** | ~1 km² per battery; starts minutes after arrival |
+
+   - **10–50× faster than a ground team** in forest, no approach walk, and it can fly at night when thermal works best. Detection on our test sets (v6 + software re-look, 2026-11-11): 83 % of people found in visible, 92 % in thermal, 95 % on NOMAD; comparable to a wide ground line, which also misses people.
+   - **Easily parallel:** each drone takes its own segment (search areas are already split into 0.1–1 km² segments). Because the search is autonomous, **one operator can supervise several drones**; ground teams scale only with trained people, who must also walk in. 3 drones ≈ 3 km² per battery cycle.
+   - **Honest limit:** dense canopy. The drone does not replace ground teams there; it clears the open and semi-open segments fast and sends teams to its alerts and to the forest it cannot see into. The pitch is **searcher-hours saved and time to first find**, not "no more ground teams".
+   - This is also the difference from the DJI Mavic 3T drones Salvamont already has: those need one pilot each, flying and watching the video by hand.
+
+6. **EU funding fits well:** Horizon Europe topic **HORIZON-CL3-2026-01-DRS-03** ("innovative tools… for search and rescue in hazardous conditions", explicitly mentions autonomous drones). Deadline **5 Nov 2026**: too soon for us, but this topic family recurs. Plan to join a consortium for the next call.
 
 ## Where the full product fits best
 The sweet spot is where **rescue + GPS jamming + weak coverage** overlap. There every feature matters and governments pay:

@@ -57,5 +57,6 @@ All leads checked against `Red_Lines.md`: no armed forces.
 - Walk me through your last difficult search. Where did time get lost?
 - What do your drones do well? Where do they fail (night, forest, wind, cold, range, link, GPS)?
 - Would you trust a drone to search on its own beyond your sight? What would you need to see first?
+- How big is a typical search area, and how big are the segments you give one team? How many people per team, and how long does one segment take in forest vs open ground (incl. the walk in)? Searcher-hours of your last few searches? (Our pitch: one drone ~1 km² in 20–30 min, several drones per operator; we need their real numbers to back it, see `docs/market/Rescue_Humanitarian_Market.md` finding 5.)
 - What would you want dropped to a person, and how heavy?
 - Who decides on equipment purchases, and where does the money come from?

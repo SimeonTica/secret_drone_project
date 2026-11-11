@@ -35,7 +35,7 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 | D4 | Small-object improvements | Techniques for tiny people (e.g. higher resolution, tiling, training tweaks); compare with D3 | 1–2 weeks |
 | D5 | Thermal | Detector on thermal images; then combined visual + thermal; compare all three | 1–2 weeks |
 | D6 | Geolocation | Pixel → ground coordinates from drone position, attitude, camera model and terrain elevation; error measured on data with ground truth | 1 week |
-| D7 | Search simulation | Replay flights or synthetic search grids: % of people found per km² vs false alarms; alert review UI mock-up | 1 week |
+| D7 | Search simulation | Replay flights or synthetic search grids: % of people found per km² vs false alarms; **time per km² and searcher-hours saved vs a ground team, 1 vs several drones per operator** (the selling point, `docs/market/Rescue_Humanitarian_Market.md` finding 5); alert review UI mock-up | 1 week |
 | D8 | Edge | Optimised model on the Jetson (or laptop estimate); speed and power at full resolution | 1 week |
 | D7b | Re-look of uncertain candidates | Queue of weak tracks, ranked; software re-look first, then descend/zoom; replayed on NOMAD altitude series, then simulated in D7 search grids (see "Re-look of uncertain candidates" below) | 1–2 weeks |
 | D9 | Field test | Real flight with a volunteer "missing person" (with Salvamont if possible); compare with a human watching the video | when hardware exists |
