@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Train on a RunPod pod. On a crash or hang, resume from last.pth (up to MAX_RESTARTS times);
 # when training has finished, or keeps failing, STOP the pod so no GPU time is paid for nothing.
-# Stopping keeps /workspace (checkpoints are safe); a stopped pod costs only its storage.
+# Stopping keeps /workspace ONLY if the pod has a volume disk (volumeInGb > 0); otherwise it is
+# wiped on stop, so copy checkpoints off the pod first. A stopped pod costs only its volume storage.
 #
 # Run inside tmux so it survives the SSH connection dropping:
 #   tmux new -s train 'bash /workspace/Drone_Secret_Project/scripts/pod_train.sh'
@@ -63,7 +64,7 @@ stop_pod() {
 
 # DEIM is not in git (third_party/); patches/ holds our changes to it.
 # fixed order: each patch is made on top of the previous one
-for p in patches/deim_torchvision_0.21.patch patches/deim_small_safe_zoomout.patch; do
+for p in patches/deim_torchvision_0.21.patch patches/deim_small_safe_zoomout.patch patches/deim_noaug_stage.patch; do
     if (cd third_party/DEIM && git apply --check "../../$p" 2>/dev/null); then
         (cd third_party/DEIM && git apply "../../$p") && say "applied $p"
     fi

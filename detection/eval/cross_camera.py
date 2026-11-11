@@ -72,7 +72,7 @@ def frames_on_disk(fold: str) -> dict[int, str]:
     return out
 
 
-def build(vis_dir: str, ir_dir: str, out: Path, lo: float = 0.05) -> None:
+def build(vis_dir: str, ir_dir: str, out: Path, lo: float = 0.05, make_tar: bool = True) -> None:
     lv, lt = (json.loads(Path(p).read_text(encoding="utf-8")) for p in (VIS_LABELS, IR_LABELS))
     M, off = mapping(lv, lt)
     other = {**{v: (t, "t") for v, t in PAIRS}, **{t: (v, "v") for v, t in PAIRS}}
@@ -102,9 +102,10 @@ def build(vis_dir: str, ir_dir: str, out: Path, lo: float = 0.05) -> None:
                 files.add(ofile)
     out.mkdir(parents=True, exist_ok=True)
     (out / "xcam_cands.json").write_text(json.dumps(cands), encoding="utf-8")
-    with tarfile.open(out / "xcam.tar", "w") as tar:
-        for fn in sorted(files):
-            tar.add(RAW / fn, arcname=fn)
+    if make_tar:                                   # only for Modal; locally the frames are in data/raw
+        with tarfile.open(out / "xcam.tar", "w") as tar:
+            for fn in sorted(files):
+                tar.add(RAW / fn, arcname=fn)
     print(f"offset {off}, {len(cands)} candidates with a view in the other camera, {no_view} without; "
           f"{len(files)} frames of the other camera -> {out / 'xcam.tar'}")
 
@@ -203,9 +204,10 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.add_argument("--relook", help="relook.json from modal_train.py::relook (analyse)")
     p.add_argument("--t2", type=float, default=0.4)
+    p.add_argument("--no-tar", action="store_true", help="build: no frame tar (scoring on this machine)")
     a = p.parse_args()
     if a.cmd == "build":
-        build(a.vis_dir, a.ir_dir, Path(a.out))
+        build(a.vis_dir, a.ir_dir, Path(a.out), make_tar=not a.no_tar)
     else:
         analyse(a.vis_dir, a.ir_dir, Path(a.out), a.relook, a.t2)
 

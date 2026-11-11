@@ -207,7 +207,10 @@ modal run scripts/modal_train.py::score --run deim_dfine_s_v6_ft --ckpt checkpoi
 cd /workspace/Drone_Secret_Project && tmux new -s train 'bash scripts/pod_train.sh'
 tail -f outputs/deim_dfine_s_all_gpu/train.log
 ```
-- Pod: RunPod PyTorch template, PyTorch ≥ 2.7 with CUDA ≥ 12.8 (an RTX 5090 needs `sm_120` in `torch.cuda.get_arch_list()`), "SSH terminal access" on (the copy needs the direct IP + port). `/workspace` survives stopping the pod, not terminating it.
+- Pod: RunPod PyTorch template, PyTorch ≥ 2.7 with CUDA ≥ 12.8 (an RTX 5090 needs `sm_120` in `torch.cuda.get_arch_list()`), "SSH terminal access" on (the copy needs the direct IP + port).
+- **Stopping a pod keeps only its volume disk.** Without one (`volumeInGb: 0`, the default on some templates) `/workspace` is on the container disk and is wiped on stop: the v6 fresh run lost epochs 5–6 that way (2026-11-11). Copy every checkpoint to the PC as soon as it is written; `pod_v6_chain.sh` waits for `/workspace/SYNCED_FINAL` (touched by the PC after the last download) before it stops the pod.
+- Test the upload speed first (one 30 MB `scp`): some hosts give ~0.2 MB/s per connection. `copy_to_pod.ps1 -Streams 8` is the safe maximum (the pod's sshd drops some of 16 connections opened at once; just run the script again, it resends only missing files); `-NoOldCheckpoints` leaves out the ~475 MB of old start checkpoints.
+- Resume a run on a new pod: copy its last `checkpointNNNN.pth` to `outputs/<run>/last.pth`; `pod_train.sh` resumes from it (epoch, optimizer, EMA and AMP state; the LR follows from the iteration number, so the schedule continues), e.g. `ONLY_FRESH=1 DEADLINE_H=2 WAIT_MIN=60 bash scripts/pod_v6_chain.sh`.
 - RTX 5090, batch 32: ~0.37 s/step, ~23 min per epoch with val, ~19 h for 48 epochs.
 - Pitfalls the script handles: PEP 668 blocks pip on RunPod images (`PIP_BREAK_SYSTEM_PACKAGES=1`); `mlflow` cannot replace Debian's `blinker` (`--ignore-installed blinker`, our requirements are optional for training); the 1024 open-file limit breaks the DataLoader (`received 0 items of ancdata`, so `ulimit -n 65536`).
 
@@ -238,6 +241,7 @@ modal run scripts/modal_train.py::download --run deim_dfine_s_v3_test
 ### `patches/`: our changes to DEIM
 `third_party/` is not in git, so changes to DEIM are kept as patch files (made against DEIM commit `09d35d5`) and applied after cloning (`pod_train.sh` applies them itself):
 - `deim_small_safe_zoomout.patch` (apply second): registers `SmallSafeZoomOut` from `detection/augment.py` so configs can use it. Zoom-out only on tiles whose smallest person is ≥ 24 px (factor ≤ 1.6, so nobody ends below ~15 px), border in the tile's mean colour.
+- `deim_noaug_stage.patch` (apply third): `checkpointNNNN.pth` is saved for every epoch, also the no-aug epochs (DEIM saved them only before `stop_epoch`), and DEIM no longer reloads `best_stg1.pth` (the best *tile-val* epoch) at `stop_epoch` or after a stage-2 epoch without tile-val gain. Tile-val AP does not pick the best model on full frames, so every epoch is kept and judged there.
 - `deim_torchvision_0.21.patch`: torchvision ≥ 0.21 calls `transform` / `make_params` instead of `_transform` / `_get_params`, so DEIM's own transforms (`PadToSize`, `ConvertBoxes`, `ConvertPILImage`) crashed with `NotImplementedError` in the DataLoader. The patch aliases the old names; it works on old and new torchvision. Needed on an RTX 5090, whose cu128 builds start at torchvision 0.21.
 
 Checkpoints and logs go to `outputs/<config name>/` (git-ignored); `best_stg1.pth` / `best_stg2.pth` are the best checkpoints on val. The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down. `deim_dfine_s_kios.yml` keeps DEIM's 72-epoch schedule (~3 days locally); `_32e` is the same setup with a shorter schedule.
@@ -283,6 +287,23 @@ WiSARD rows without the unlabelled frames (see *WiSARD label check* below; befor
 **Software re-look** (`detection.eval.relook` + `modal run scripts/modal_train.py::relook`, 2026-11-10): every box below the alert threshold (score >= 0.05) is cut out of the same frame, scaled so it is 48 px, re-scored, and alerts if the re-look score is >= 0.4. Per person, v4 epoch 4: WiSARD visible 0.772 -> 0.851 at 0.65 false alarms per frame (first look alone needs 2 FA/frame for 0.851), thermal 0.875 -> 0.917 at 1.1 (first look: 2.0), SARD 0.983 -> 0.992, NOMAD 0.862 -> 0.923 at 1.2. Details and caveats in `Person_Detection_Plan.md` (D7b).
 
 **Cross-camera check** (`detection.eval.cross_camera`, 2026-11-10): on the 4 paired WiSARD flights each candidate's spot is mapped into the other camera at the same moment and scored there (`modal run scripts/modal_train.py::relook --images ...`). Thermal confirms 97 % of real visible alerts and only 29 % of false ones; visible confirms only 79 % of real thermal alerts (canopy, tiny people) and 39 % of real thermal queue candidates. So: visible candidates need thermal agreement, thermal candidates are only ranked by visible agreement. Details in `Person_Detection_Plan.md` (D7b).
+
+**v6: cleaned data, from COCO** (`deim_dfine_s_v6_fresh.yml`, 7 epochs on an RTX 4090, 2026-11-10/11). Recall at 0.5 false alarms per frame, every epoch scored on full frames:
+
+| epoch | mean of 6 main sets | WiSARD visible / thermal per person | SARD | NOMAD |
+|---|---|---|---|---|
+| v4 e4 (before) | 0.638 | 0.772 / 0.875 | 0.983 | 0.862 |
+| v6 e0 / e1 / e2 | 0.635 / 0.658 / 0.664 | 0.822 / 0.844 → 0.792 / 0.823 | 0.992 | 0.892 |
+| **v6 e3 (best)** | **0.664** | **0.802 / 0.854** | 0.992 | 0.892 |
+| v6 e4 / e5 / e6 | 0.664 / 0.657 / 0.653 | 0.782 / 0.854 → 0.782 / 0.844 | 0.992 | 0.892 → 0.877 |
+
+The low-LR / no-aug end of the schedule made it worse (SARD per frame 0.93 → 0.86 in e5–e6) although the training loss kept falling; tile-val AP (0.255 at e0, 0.205 at e5) did not track any of it. The fine-tune of v4 e4 on the same data (`deim_dfine_s_v6_ft.yml`) stayed below v4 (e0 0.616, e1 0.622).
+
+**Whole system on the test sets** (`detection.eval.system_eval`, laptop GPU, ~1 h per checkpoint when the first-look `frames.json` exist): first look, then the software re-look of every box from 0.05 up to the threshold, then on the paired WiSARD flights the thermal check of visible alerts; recall, precision, false alarms per frame, per-person recall and frame-level accuracy / precision / recall per stage:
+```powershell
+python -m detection.eval.system_eval run --config detection/configs/deim/deim_dfine_s_v6_fresh.yml --checkpoint outputs/deim_dfine_s_v6_fresh/checkpoint0003.pth --out outputs/system_eval_v6_fresh_e3
+```
+v6 e3: mean of the 6 main sets box recall 0.664 → **0.746** with the re-look (precision 0.656 → 0.484, false alarms 0.50 → 1.35 per frame); per person WiSARD visible 0.802 → 0.832, thermal 0.854 → **0.917**, NOMAD 0.892 → **0.954**, SARD 0.992; paired flights, either camera 0.782 → 0.851 (0.816 when visible alerts need thermal agreement). Frame accuracy 0.91 visible / 0.92 thermal. Most test frames contain people, so frame accuracy mostly measures recall. e4 is 0.01–0.03 lower per person.
 ```powershell
 python -m detection.eval.temporal <eval dir> --labels data/splits_v3/test.json
 ```

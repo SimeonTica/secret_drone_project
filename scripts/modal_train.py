@@ -430,6 +430,30 @@ def upload_lists(lists: str):
             print(f"uploaded {p} -> /test_lists/{pathlib.Path(p).name}")
 
 
+@app.function(image=image, volumes={VOL_PATH: vol}, timeout=1200)
+def get_lists_remote() -> dict:
+    """The test lists Modal scores on: lists/ inside tests.tar, overridden by /test_lists/."""
+    vol.reload()
+    tmp = pathlib.Path("/tmp/lists_only")
+    tmp.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-xf", str(pathlib.Path(VOL_PATH) / TESTS_TAR), "-C", str(tmp), "lists"], check=True)
+    out = {p.name: p.read_text() for p in (tmp / "lists").glob("*.json")}
+    over = pathlib.Path(VOL_PATH) / "test_lists"
+    if over.is_dir():
+        out.update({p.name: p.read_text() for p in over.glob("*.json")})
+    return out
+
+
+@app.local_entrypoint()
+def get_lists(out: str = "data/test_lists_modal"):
+    """Download the exact test lists Modal scores on (for scoring on the laptop instead)."""
+    d = pathlib.Path(out)
+    d.mkdir(parents=True, exist_ok=True)
+    for name, text in get_lists_remote.remote().items():
+        (d / name).write_text(text, encoding="utf-8")
+        print("saved", d / name)
+
+
 @app.local_entrypoint()
 def upload_tests(lists: str):
     """Pack the full frames of some test lists (comma separated COCO files whose file_name is

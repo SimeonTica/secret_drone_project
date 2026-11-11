@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # v6 on one RunPod pod (2026-11-10): fine-tune of v4 e4, then fresh from COCO, both on the
-# cleaned lists; then stop the pod (stopping keeps the disk, only deleting the pod wipes it).
+# cleaned lists; then stop the pod (stopping keeps only a VOLUME disk; a pod without one loses
+# /workspace on stop, which is why the pod waits for the PC to have the last checkpoint).
 # The PC downloads and scores every checkpoint as it appears. After the last training the pod
 # waits until the PC has the last checkpoint (it runs: touch /workspace/SYNCED_FINAL), at most
 # WAIT_MIN minutes, then stops. Safety net: the pod stops after DEADLINE_H hours whatever happens
@@ -39,9 +40,11 @@ touch "$KEEP"                                   # pod_train.sh must not stop the
 rm -f /workspace/SYNCED_FINAL /workspace/CHAIN_STOP
 ( sleep $((DEADLINE_H * 3600)); stop_pod "deadline of $DEADLINE_H h reached" ) &
 say "deadline: pod stops at $(date -d "+$DEADLINE_H hours" '+%F %T') at the latest"
-say "fine-tune v6_ft"
-CFG=detection/configs/deim/deim_dfine_s_v6_ft.yml INIT=outputs/deim_dfine_s_v4_16e/checkpoint0004.pth \
-    MAX_HOURS=${CAP_FT:-4} bash scripts/pod_train.sh
+if [ -z "${ONLY_FRESH:-}" ]; then                # ONLY_FRESH=1: skip the fine-tune (restart of the fresh run)
+    say "fine-tune v6_ft"
+    CFG=detection/configs/deim/deim_dfine_s_v6_ft.yml INIT=outputs/deim_dfine_s_v4_16e/checkpoint0004.pth \
+        MAX_HOURS=${CAP_FT:-4} bash scripts/pod_train.sh
+fi
 [ -e /workspace/CHAIN_STOP ] && exit 0
 if [ -e /workspace/SKIP_FRESH ]; then
     say "SKIP_FRESH exists, no fresh run"

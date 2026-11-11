@@ -33,6 +33,7 @@ param(
     [string]$User = "root",
     [string]$Dest = "/workspace/Drone_Secret_Project",
     [switch]$SkipTiles,
+    [switch]$NoOldCheckpoints,     # don't send the kios / all_gpu / v4 starting checkpoints (~475 MB)
     [int]$Streams = 6
 )
 $ErrorActionPreference = "Stop"
@@ -55,7 +56,7 @@ $tiles = @("data/tiles_all/train_all.json", "data/tiles_all/val.json",
 # Starting checkpoints of later runs, copied when they exist locally (download them from the
 # previous machine first), e.g. the epoch-0 best of the first all-data run for the low-LR fine-tune.
 foreach ($ck in @("outputs/deim_dfine_s_kios_32e/best_stg1.pth", "outputs/deim_dfine_s_all_gpu/best_stg1.pth",
-                  "outputs/deim_dfine_s_v4_16e/checkpoint0004.pth")) { if (Test-Path $ck) { $code += $ck } }
+                  "outputs/deim_dfine_s_v4_16e/checkpoint0004.pth")) { if (-not $NoOldCheckpoints -and (Test-Path $ck)) { $code += $ck } }
 
 foreach ($p in $code + $(if ($SkipTiles) { @() } else { $tiles })) {
     if (-not (Test-Path $p)) { throw "missing: $p (run the data steps in the README first)" }

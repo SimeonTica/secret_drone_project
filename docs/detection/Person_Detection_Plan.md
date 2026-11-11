@@ -104,6 +104,19 @@ Evidence from the miss review (v4 epoch 4, `detection.eval.misses`, 2026-11-10; 
 - **Whole chain, per person, either camera** (4 paired flights, 87 people, in view ≥ 3 frames; these flights are harder than the full test sets): first look only 0.770 (false alarms per frame: visible 0.25, thermal 0.59) → + software re-look 0.839 (0.40 / 1.36) → + visible needs thermal agreement **0.816 (0.22 / 1.36)**; without the thermal re-look, so thermal false alarms stay at the first-look level, **0.793 (0.22 / 0.59)**. The thermal check is a false-alarm filter, not a recall booster: it halves the visible false alarms for ~2 points of recall. Lowering the visible threshold under the thermal check adds no people (those are already found by thermal).
 - The thermal queue is the big load (380 false vs 105 real boxes here); the cross-camera check only ranks it, so a verifier model trained on candidate crops is the next filter to try.
 
+**Whole system with v6 fresh epoch 3 (2026-11-11, `detection.eval.system_eval`, laptop).** Same fixed thresholds (re-look ≥ 0.4 at 48 px, floor 0.05, thermal agreement ≥ 0.2), all 8 test sets:
+
+| Stage | Box recall, mean of 6 | Precision | False alarms / frame | Per person: visible / thermal / NOMAD / SARD | Paired flights, either camera |
+|---|---|---|---|---|---|
+| First look | 0.664 | 0.656 | 0.50 | 0.802 / 0.854 / 0.892 / 0.992 | 0.782 |
+| + software re-look | **0.746** | 0.484 | 1.35 | 0.832 / **0.917** / **0.954** / 0.992 | **0.851** |
+| + visible needs thermal agreement | 0.744 | 0.488 | 1.33 | 0.802 / 0.917 / 0.954 / 0.992 | 0.816 |
+
+- Largest gains on the small-person sets: per frame NOMAD 0.39 → 0.56, AIResQ bench 0.44 → 0.62, KIOS crowds 0.10 → 0.50. They cost the most false alarms (1.4–2.2 per frame; KIOS 4.05, inflated by unlabelled crowd members).
+- The thermal check cuts visible false alarms 0.61 → 0.53 per frame on WiSARD but drops ~3 points of paired per-person recall (people outside the thermal view or faint in it). **Use thermal agreement to rank the queue, not to drop candidates**, until the cameras are aligned.
+- Frame level (a frame with people is flagged): accuracy 0.91 visible / 0.92 thermal; NOMAD 0.59 → 0.85, AIResQ bench 0.68 → 0.78. Most test frames contain people, so this mostly measures recall.
+- These are same-pixel numbers: a lower bound for the physical re-look.
+
 To measure: candidates per km², flight time per re-look, recall gained per minute of re-look; replay on NOMAD (altitude series) and in the D7 search simulation.
 
 ## Status (updated 2026-11-05)
@@ -140,6 +153,17 @@ To measure: candidates per km², flight time per re-look, recall gained per minu
 6. Open: SARD test dropped with HERIDAL (0.846 → 0.781, one hillside scene); watch it in the long run.
 
 **KIOS data quirks found (handled in `ConvertKios`):** the VOC `<filename>` tags (and the dataset's own COCO files) repeat one file name for every image → names come from the XML file names; the `ppl*` groups (397 images) are really 2530×1424 or 3840×2160 although their XML says 1920×1080 → boxes scaled to the real size (checked visually). KIOS's own train/valid/test split mixes every video into every split → re-split by group (12 groups: 9 train, 1 val, 2 test).
+
+### Status update 2026-11-11
+| # | State | Done | Open |
+|---|---|---|---|
+| D3/D4 | 🟢 v6 | Cleaned lists (unlabelled WiSARD frames and 1,652 tiles with unlabelled people dropped); `deim_dfine_s_v6_fresh` from COCO, 7 epochs on a rented RTX 4090. **Best: epoch 3**, full frames at 0.5 FA: mean of 6 sets 0.664 (v4 e4: 0.638), per person visible 0.802 / thermal 0.854 / SARD 0.992 / NOMAD 0.892 (v4: 0.772 / 0.875 / 0.983 / 0.862) | Thermal per person still 2 people below v4; own data |
+| D7b | 🟡 measured offline | Whole-system evaluation (first look + software re-look + thermal check) on all test sets, see "Re-look of uncertain candidates" | Physical re-look replay (NOMAD), D7 simulation |
+
+**Findings (2026-11-11):**
+1. **Fresh from COCO beat the fine-tune** of v4 e4 on the same cleaned data (0.664 vs 0.622 mean): the earlier checkpoints had learned unlabelled people as background.
+2. **The end of the schedule hurt:** e2–e4 tie at 0.664; the low-LR e5 and the no-aug e6 fall to 0.657 / 0.653 (SARD 0.93 → 0.86) while the training loss keeps falling. Next runs: ~4 epochs, or keep augmentation to the end, and score every epoch on full frames (tile-val AP does not pick the best epoch).
+3. **Software re-look on v6 e3:** per person thermal 0.917, NOMAD 0.954, visible 0.832, at ~1.35 false alarms per frame.
 
 **Training cost on the laptop (RTX 3050 Laptop, 4 GB):** ~0.84 s per batch of 4 tiles → ~1 h per epoch on KIOS (16,902 tiles), ~3 min evaluation. With WiSARD + SARD the dataset grows 5–10× → plan a rented GPU for full runs.
 
