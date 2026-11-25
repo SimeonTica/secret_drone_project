@@ -1,6 +1,6 @@
-# Search-and-Delivery Drone for Rescue and Humanitarian Aid
+# Autonomous Thermal Search Platform
 
-A long-range drone that finds people in harsh terrain and gets help to them, even when GPS and radio links fail.
+A drone that searches an area on its own with thermal and visible cameras and flags what doesn't belong (a missing person, a failing solar panel, a thirsty vine), even when GPS fails. Customers: solar parks first (cash now), crop insurers and vineyards (to validate), mountain rescue and humanitarian aid (the mission). Reframed 2026-11-12, draft pending both founders' agreement: [`docs/vision/Product_Vision.md`](docs/vision/Product_Vision.md).
 
 **Status (Nov 2026):** early stage. Two founders in Romania (ML + aerospace engineering). Currently building the **person detection module** (milestone D0: research and environment setup). Repository holds planning, research and technical design documents; code will follow in `detection/`.
 
@@ -19,9 +19,9 @@ Help people, never end lives. We work with **rescue services, civil protection a
 ## Roadmap (phases)
 | Phase | What | When |
 |---|---|---|
-| 0 | GPS-free navigation module (also sold to civilian BVLOS operators for early revenue) | now → ~month 9 |
-| 1 | Autonomous search payload (Jetson + cameras + software) on an existing PX4 drone; pilot with Salvamont | ~months 3–12 |
-| 2 | Precise delivery, night/snow localization, EASA approvals, disaster response | ~year 2 |
+| 0 | Solar-park thermography service: off-the-shelf DJI thermal drone + our AI analysis (early revenue) | now → ~month 6 |
+| 1 | Own payload (Jetson + cameras + software, GPS-free navigation) on an existing PX4 drone; tested in solar parks, then a Salvamont pilot; validate crop insurers and vineyards | ~months 3–12 |
+| 2 | From service to product (sell/license the payload); EASA BVLOS approval; rescue: precise delivery, night/snow localization, disaster response | ~year 2 |
 | 3 | Own airframe, radio relay, phone/beacon detection | year 2–3+ |
 | 4 | Conflict-zone humanitarian use with NGOs | year 3+ |
 
@@ -57,11 +57,14 @@ docs/
 **Market** (`docs/market/`)
 - [`Rescue_Humanitarian_Market.md`](docs/market/Rescue_Humanitarian_Market.md): use cases, competition, how we make money
 - [`Competitor_Research.md`](docs/market/Competitor_Research.md): GPS-denied navigation competitors
-- [`Civilian_Use_Cases.md`](docs/market/Civilian_Use_Cases.md): Phase 0 navigation-module market
+- [`Agri_Solar_Use_Cases.md`](docs/market/Agri_Solar_Use_Cases.md): solar inspection (Phase 0 revenue) and farming uses
+- [`Heating_Security_Use_Cases.md`](docs/market/Heating_Security_Use_Cases.md): district heating leak detection (winter) and site security add-on
+- [`Civilian_Use_Cases.md`](docs/market/Civilian_Use_Cases.md): navigation module for civilian BVLOS operators (no longer Phase 0)
 
 **Outreach** (`docs/outreach/`)
 - [`Rescue_Humanitarian_Leads.md`](docs/outreach/Rescue_Humanitarian_Leads.md): rescue services, NGOs, partners; discovery questions
-- [`Civilian_Leads.md`](docs/outreach/Civilian_Leads.md): Phase 0 navigation-module leads
+- [`Solar_Leads.md`](docs/outreach/Solar_Leads.md) and [`Solar_Messages.md`](docs/outreach/Solar_Messages.md): solar inspection discovery leads and first messages (Romanian)
+- [`Civilian_Leads.md`](docs/outreach/Civilian_Leads.md): navigation-module leads (plus DroneFlight Romania, relevant to solar)
 - [`LinkedIn_Outreach_Messages.md`](docs/outreach/LinkedIn_Outreach_Messages.md): early outreach (defence contacts dropped)
 
 **Finance** (`docs/finance/`)

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>Calendar termografie AI</title>
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  :root {
+    --ink: #1d2433; --muted: #6b7385; --line: #e3e6ec; --band: #f4f5f8;
+    --done: #8f98a8; --now: #e8742a; --plan: #2f6fde; --tent: #2f6fde; --res: #e4927a; --dep: #9aa3b2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 11px/1.35 "Segoe UI", Arial, sans-serif; }
+  .page { width: 297mm; height: 210mm; padding: 9mm 12mm 7mm; display: flex; flex-direction: column; }
+  h1 { font-size: 20px; margin: 0 0 3px; }
+  .sub { color: var(--muted); margin: 0 0 10px; font-size: 11px; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 7px; }
+  .card { border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
+  .card .d { color: var(--muted); font-size: 10px; }
+  .card .t { font-weight: 600; font-size: 12.5px; margin: 1px 0; }
+  .card .x { color: var(--muted); font-size: 10px; }
+  .card.ok { border-left: 4px solid var(--done); }
+  .card.wip { border-left: 4px solid var(--now); }
+  .card.pl { border-left: 4px solid var(--plan); }
+  .legend { display: flex; gap: 16px; color: var(--muted); font-size: 10px; margin-bottom: 6px; align-items: center; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 18px; height: 8px; border-radius: 3px; display: inline-block; }
+  .grid { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex: 1; display: flex; flex-direction: column; }
+  .row { display: grid; grid-template-columns: 250px 1fr; border-top: 1px solid var(--line); min-height: 0; flex: 1 0 auto; }
+  .row:first-child { border-top: 0; }
+  .lab { line-height: 1.12; padding: 1px 10px; border-right: 1px solid var(--line); }
+  .lab b { font-weight: 600; font-size: 11px; display: block; }
+  .lab i { font-style: normal; color: var(--muted); font-size: 9px; }
+  .lane { position: relative; }
+  .head .lab { color: var(--muted); display: flex; align-items: flex-end; }
+  .head { min-height: 24px; background: #fafbfc; }
+  .sec { min-height: 18px; background: var(--band); }
+  .sec .lab { font-size: 9px; font-weight: 700; letter-spacing: .06em; color: var(--muted); padding-top: 3px; }
+  .mon { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); padding: 5px 0 0 5px; font-size: 10px; color: var(--muted); }
+  .vl { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+  .bar { position: absolute; top: 50%; height: 11px; margin-top: -5.5px; border-radius: 4px; }
+  .done { background: var(--done); }
+  .now { background: var(--now); }
+  .plan { background: var(--plan); }
+  .tent { background: repeating-linear-gradient(135deg, #b9cdf3 0 4px, #dfe8fa 4px 7px); border: 1px solid #9ab6ec; }
+  .res { background: repeating-linear-gradient(135deg, #f0b8a6 0 4px, #fbe3db 4px 7px); }
+  .dep { background: transparent; border: 1.5px dashed var(--dep); }
+  .ms { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: var(--ink); transform: rotate(45deg); }
+  .today { position: absolute; top: 0; bottom: 0; width: 2px; background: #d33; z-index: 3; }
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 7px; }
+  .note { border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; font-size: 10px; color: #3c4456; }
+  .note b { display: block; color: var(--ink); font-size: 11px; margin-bottom: 2px; }
+  .foot { margin-top: 6px; color: var(--muted); font-size: 9.5px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Termografie solară cu AI: stadiu și calendar estimat</h1>
+  <p class="sub">Analiza automată a imaginilor termice luate cu drona: defectele, tipul și severitatea lor, poziția panoului și raportul. Stadiu la 18 noiembrie 2026.</p>
+
+  <div class="cards">
+    <div class="card ok"><div class="d">finalizat · 16 oct. – 17 nov. 2026</div><div class="t">Detector de defecte, versiunea 1</div><div class="x">Punct fierbinte, diodă bypass, modul întreg · urmează versiunile 2, 3 și cea finală</div></div>
+    <div class="card wip"><div class="d">în lucru · nov.–dec. 2026</div><div class="t">Tip și severitate, versiunea 1</div><div class="x">Celulă, mai multe celule, diodă, modul · ΔT · urmează versiunile 2 și cea finală</div></div>
+    <div class="card pl"><div class="d">ian. 2027</div><div class="t">Raport complet</div><div class="x">Poziție GPS și rând/coloană per panou, pierdere în&nbsp;€</div></div>
+    <div class="card pl"><div class="d">mai 2027</div><div class="t">Detector final, validat în România</div><div class="x">Reantrenat pe zboruri pilot în centrale din România</div></div>
+  </div>
+
+  <div class="legend">
+    <span><i class="sw done"></i>Finalizat</span>
+    <span><i class="sw now"></i>În lucru</span>
+    <span><i class="sw plan"></i>Planificat</span>
+    <span><i class="sw tent"></i>Estimativ</span>
+    <span><i class="sw res"></i>Rezervă de timp</span>
+    <span><i class="sw dep"></i>Depinde de colaborarea cu firme</span>
+    <span><i class="sw" style="background:var(--ink);width:8px;height:8px;transform:rotate(45deg);border-radius:0"></i>Reper</span>
+    <span><i class="sw" style="background:#d33;width:2px;height:10px;border-radius:0"></i>Azi</span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="notes">
+    <div class="note"><b>Date din România</b>Până la zborurile pilot (soare puternic, aprox. 600 W/m², IEC TS 62446-3) testăm versiunile 2 și 3 pe zboruri deja înregistrate, dacă firmele care le dețin ni le pun la dispoziție.</div>
+    <div class="note"><b>Cauza defectului</b>Murdăria, umbra, vegetația sau fisurile se confirmă din imaginea vizibilă: intră în versiunea finală.</div>
+  </div>
+  <div class="foot"><span>Tica Simeon și Erik Gonczi</span><span>Calendar estimativ, se poate modifica</span></div>
+</div>
+
+<script>
+const START = new Date(2026, 9, 1), END = new Date(2027, 6, 1);   // 1 oct. 2026 – 30 iun. 2027
+const TODAY = new Date(2026, 10, 18);
+const pct = d => ((d - START) / (END - START) * 100).toFixed(3) + "%";
+const D = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const MON = ["ian.", "feb.", "mar.", "apr.", "mai", "iun.", "iul.", "aug.", "sep.", "oct.", "nov.", "dec."];
+
+const rows = [
+  { sec: "DETECȚIE ȘI CLASIFICARE" },
+  { t: "Detector de defecte, versiunea 1", s: "16 oct. – 17 nov. · finalizat", bars: [["done", "2026-10-16", "2026-11-17"]], ms: "2026-11-17" },
+  { t: "Detector, versiunea 2", s: "30 nov. – 18 dec. · etichete corectate", bars: [["plan", "2026-11-30", "2026-12-18"], ["res", "2026-12-18", "2026-12-23"]] },
+  { t: "Detector, versiunea 3", s: "11 ian. – 5 feb. · date noi, defecte la margine", bars: [["plan", "2027-01-11", "2027-02-05"], ["res", "2027-02-05", "2027-02-12"]] },
+  { t: "Clasificator tip defect, versiunea 1", s: "16 nov. – 2 dec. · rezervă până la 9 dec.", bars: [["now", "2026-11-16", "2026-12-02"], ["res", "2026-12-02", "2026-12-09"]] },
+  { t: "Clasificator, versiunea 2", s: "4 – 22 ian. · etichete de tip verificate", bars: [["plan", "2027-01-04", "2027-01-22"], ["res", "2027-01-22", "2027-01-29"]] },
+  { t: "Severitate (ΔT)", s: "24 nov. – 4 dec.", bars: [["plan", "2026-11-24", "2026-12-04"]] },
+  { sec: "RAPORT ȘI LOCALIZARE" },
+  { t: "Exemplu de raport", s: "18 – 24 nov. · trimis împreună cu acest calendar", bars: [["now", "2026-11-18", "2026-11-24"]], ms: "2026-11-24" },
+  { t: "Poziția fiecărui defect", s: "30 nov. – 15 ian. · GPS + rând/coloană", bars: [["plan", "2026-11-30", "2027-01-15"], ["res", "2027-01-15", "2027-01-29"]] },
+  { t: "Pierdere estimată în €", s: "7 – 16 dec.", bars: [["plan", "2026-12-07", "2026-12-16"]] },
+  { t: "Raport complet, generat automat", s: "11 – 29 ian. 2027", bars: [["plan", "2027-01-11", "2027-01-22"], ["res", "2027-01-22", "2027-01-29"]], ms: "2027-01-29" },
+  { sec: "DATE DIN ROMÂNIA" },
+  { t: "Analiză pe zboruri deja înregistrate", s: "dec. – feb. · doar cu acordul firmelor care le dețin", bars: [["dep", "2026-12-07", "2027-02-12"]] },
+  { t: "Zboruri pilot", s: "15 mar. – 30 apr. 2027", bars: [["dep", "2027-03-15", "2027-04-30"]] },
+  { t: "Clasificator, versiunea finală", s: "mar. – mai · date din România + cauza defectului", bars: [["tent", "2027-03-22", "2027-05-14"]], ms: "2027-05-14" },
+  { t: "Detector, versiunea finală", s: "10 – 28 mai · reantrenat pe date din România", bars: [["tent", "2027-05-10", "2027-05-28"], ["res", "2027-05-28", "2027-06-11"]], ms: "2027-05-28" },
+];
+
+const g = document.getElementById("grid");
+const mk = (cls, html) => { const e = document.createElement("div"); e.className = cls; if (html) e.innerHTML = html; return e; };
+function lines(lane, labels) {
+  for (let d = new Date(START.getFullYear(), START.getMonth() + 1, 1); d < END; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    const e = mk(labels ? "mon" : "vl", labels ? MON[d.getMonth()] + (d.getMonth() === 0 ? " 2027" : "") : "");
+    e.style.left = pct(d); lane.appendChild(e);
+  }
+  if (labels) { const e = mk("mon", "oct. 2026"); e.style.left = "0"; e.style.borderLeft = "0"; lane.appendChild(e); }
+  if (!labels) { const t = mk("today"); t.style.left = pct(TODAY); lane.appendChild(t); }
+}
+const head = mk("row head"); head.appendChild(mk("lab", "Activitate")); const hl = mk("lane"); lines(hl, true); head.appendChild(hl); g.appendChild(head);
+for (const r of rows) {
+  const row = mk(r.sec ? "row sec" : "row");
+  row.appendChild(mk("lab", r.sec ? r.sec : `<b>${r.t}</b><i>${r.s}</i>`));
+  const lane = mk("lane"); lines(lane, false);
+  for (const [c, a, b] of r.bars || []) { const e = mk("bar " + c); e.style.left = pct(D(a)); e.style.width = `calc(${pct(D(b))} - ${pct(D(a))})`; lane.appendChild(e); }
+  if (r.ms) { const m = mk("ms"); m.style.left = pct(D(r.ms)); lane.appendChild(m); }
+  row.appendChild(lane); g.appendChild(row);
+}
+</script>
+</body>
+</html>

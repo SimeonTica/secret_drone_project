@@ -64,7 +64,7 @@ stop_pod() {
 
 # DEIM is not in git (third_party/); patches/ holds our changes to it.
 # fixed order: each patch is made on top of the previous one
-for p in patches/deim_torchvision_0.21.patch patches/deim_small_safe_zoomout.patch patches/deim_noaug_stage.patch; do
+for p in patches/deim_torchvision_0.21.patch patches/deim_small_safe_zoomout.patch patches/deim_noaug_stage.patch patches/deim_vertical_flip.patch; do
     if (cd third_party/DEIM && git apply --check "../../$p" 2>/dev/null); then
         (cd third_party/DEIM && git apply "../../$p") && say "applied $p"
     fi

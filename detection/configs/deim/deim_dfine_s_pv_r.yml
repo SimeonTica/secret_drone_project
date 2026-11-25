@@ -1,0 +1,36 @@
+# PV run with rescue-sized epochs (user's choice, 2026-11-16): the same steps per epoch and batch as the
+# rescue v6 run, 5,550 steps x batch 32 = 177,600 images per epoch.
+#   list: python scripts/pv/epoch_list.py data/pv/coco/train_all.json --out data/pv/coco/train_epoch.json
+#   (rebuild it after the labelling agent adds frames; whole-module frames x3)
+# With 2,298 frames one epoch shows each frame ~77 times, so one epoch here is ~77 of the 143-step
+# epochs of deim_dfine_s_pv_5e (which was still improving after 5 of them). Val and a checkpoint every epoch;
+# stop rule as always: 2 epochs without a better score.
+# Time: ~0.65 s/step at batch 32 on an RTX 4090 -> ~1 h per epoch, 7 epochs ~7 h.
+#
+# RunPod: tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_pv_r.yml INIT=weights/deim_dfine_hgnetv2_s_coco_120e.pth bash scripts/pod_train.sh'
+
+__include__: [
+  './deim_dfine_s_pv.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_pv_r
+
+train_dataloader:
+  total_batch_size: 32
+  dataset:
+    ann_file: data/pv_coco/train_epoch.json
+    transforms:
+      policy:
+        epoch: [0, 6, 6]              # augmentation epochs 0-5, last epoch without (as rescue v6)
+  collate_fn:
+    mixup_epochs: [0, 6]
+    stop_epoch: 6
+
+epoches: 7
+flat_epoch: 3                         # full LR for epochs 0-2, then cosine decay (as rescue v6)
+no_aug_epoch: 1
+checkpoint_freq: 1
+warmup_iter: 1000
+
+ema:
+  warmups: 2000

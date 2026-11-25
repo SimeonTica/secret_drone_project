@@ -1,0 +1,34 @@
+# PV fault detector, 5 epochs in total (user's choice 2026-11-16, RunPod). Same data and augmentation as
+# deim_dfine_s_pv.yml, schedule squeezed into 5 epochs:
+#   epochs 0-3  IoUCrop + flips; full LR epochs 0-1, cosine decay epochs 2-3
+#   epoch  4    no augmentation, minimum LR
+# 2,298 train images / batch 16 = 144 steps per epoch (~720 in total), so warm-up is short.
+# Every epoch is saved (checkpoint0000..0004.pth) and scored with scripts/pv/eval_pv.py.
+#
+# Pod:  tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_pv_5e.yml INIT=weights/deim_dfine_hgnetv2_s_coco_120e.pth bash scripts/pod_train.sh'
+
+__include__: [
+  './deim_dfine_s_pv.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_pv_5e
+
+train_dataloader:
+  dataset:
+    transforms:
+      policy:
+        epoch: [0, 4, 4]
+  collate_fn:
+    mixup_epochs: [0, 4]
+    stop_epoch: 4
+
+epoches: 5
+flat_epoch: 2
+no_aug_epoch: 1
+checkpoint_freq: 1
+warmup_iter: 100
+ema:
+  type: ModelEMA
+  decay: 0.9999
+  warmups: 200
+  start: 0

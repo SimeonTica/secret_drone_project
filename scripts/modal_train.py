@@ -70,6 +70,7 @@ VOL_PATH = "/vol"
 TILES_TAR = "tiles_all.tar"
 EXTRA_DIR = "tiles_extra"
 TESTS_TAR = "tests.tar"   # full test frames + test lists for score_remote (upload_tests)
+PACK_DIR = "packs"        # self-contained datasets (upload_pack), e.g. packs/pv_coco.tar -> data/pv_coco
 
 app = modal.App("drone-train")
 vol = modal.Volume.from_name("drone-train", create_if_missing=True)
@@ -85,6 +86,7 @@ image = (
     # code only: no data/, outputs/, weights/ (those come from the Volume)
     .add_local_dir(REPO / "detection", f"{REMOTE_REPO}/detection", ignore=["**/__pycache__"])
     .add_local_dir(REPO / "patches", f"{REMOTE_REPO}/patches")
+    .add_local_file(REPO / "scripts/pv/eval_pv.py", f"{REMOTE_REPO}/scripts/pv/eval_pv.py")   # PV scoring
     .add_local_dir(REPO / "third_party/DEIM", f"{REMOTE_REPO}/third_party/DEIM",
                    ignore=["**/__pycache__", ".git", "outputs", "output"])
     .add_local_dir(REPO / "third_party/RT-DETR-main/D-FINE/weight/hgnetv2",
@@ -124,7 +126,7 @@ def _unpack_tiles(vol_root: pathlib.Path) -> pathlib.Path:
               # local disk: Modal's default (512 GiB, also its minimum) easily holds the 22 GB of tiles
               timeout=TIMEOUT_H * 3600,
               retries=modal.Retries(max_retries=2, initial_delay=30.0))
-def train_remote(cfg: str, init: str, extra: list[str] | None = None) -> str:
+def train_remote(cfg: str, init: str, extra: list[str] | None = None, pack: str = "") -> str:
     import resource
     import shutil
 
@@ -133,11 +135,20 @@ def train_remote(cfg: str, init: str, extra: list[str] | None = None) -> str:
     # DataLoader workers pass tensors through file descriptors; 1024 is too few.
     resource.setrlimit(resource.RLIMIT_NOFILE, (65536, 65536))
 
-    tiles = _unpack_tiles(vol_root)
     (repo / "data").mkdir(exist_ok=True)
-    link = repo / "data" / "tiles_all"
-    if not link.exists():
-        link.symlink_to(tiles / "tiles_all")
+    if pack:            # own dataset (e.g. solar PV): only this tar, not the 22 GB of person tiles
+        dst = _unpack_pack(vol_root, pack)
+        link = repo / "data" / pack
+        if not link.exists():
+            link.symlink_to(dst)
+    else:
+        tiles = _unpack_tiles(vol_root)
+        link = repo / "data" / "tiles_all"
+        if not link.exists():
+            link.symlink_to(tiles / "tiles_all")
+    # starting weights uploaded with upload_weights --path weights/<file> keep their local path
+    if (vol_root / "weights").is_dir() and not (repo / "weights").exists():
+        (repo / "weights").symlink_to(vol_root / "weights")
     # Outputs straight into the Volume, so checkpoints survive the container.
     (vol_root / "outputs").mkdir(exist_ok=True)
     if (repo / "outputs").is_symlink() or (repo / "outputs").exists():
@@ -540,6 +551,65 @@ def upload_extra(name: str, paths: str):
     print(f"done in {(time.time() - t0) / 60:.1f} min")
 
 
+def _unpack_pack(vol_root: pathlib.Path, pack: str) -> pathlib.Path:
+    dst = pathlib.Path("/tmp/data") / pack
+    if not (dst / ".unpacked").exists():
+        dst.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "-xf", str(vol_root / PACK_DIR / f"{pack}.tar"), "-C", str(dst)], check=True)
+        (dst / ".unpacked").touch()
+    return dst
+
+
+@app.function(image=image, gpu=GPU, cpu=4.0, memory=16 * 1024, volumes={VOL_PATH: vol}, timeout=3600)
+def pv_predict_remote(run: str, ckpt: str, cfg: str, sets: list[str], pack: str) -> dict:
+    """Detections of one checkpoint on PV COCO sets (scripts/pv/eval_pv.py predict); returns {set: [dets]}."""
+    import json
+    import os
+    vol_root = pathlib.Path(VOL_PATH)
+    data = _unpack_pack(vol_root, pack)
+    out = pathlib.Path("/tmp/pred")
+    os.chdir(REMOTE_REPO)
+    subprocess.run([sys.executable, "scripts/pv/eval_pv.py", "predict", "--cfg", cfg,
+                    "--ckpt", str(vol_root / "outputs" / run / ckpt), "--coco", str(data),
+                    "--sets", ",".join(sets), "--out", str(out)], check=True)
+    return {s: json.loads((out / f"{s}.json").read_text()) for s in sets}
+
+
+@app.local_entrypoint()
+def pv_score(run: str = "deim_dfine_s_pv", ckpt: str = "last.pth",
+             cfg: str = "detection/configs/deim/deim_dfine_s_pv.yml",
+             sets: str = "vn_val,vn_test,india_test", pack: str = "pv_coco", name: str = ""):
+    """Score a PV checkpoint: detections on Modal, metrics locally -> outputs/<run>/pred_<name>/metrics.json.
+    The local data/pv/coco must be the export that was uploaded as the pack (same image ids)."""
+    import json
+    set_list = [x.strip() for x in sets.split(",") if x.strip()]
+    res = pv_predict_remote.remote(run, ckpt, cfg, set_list, pack)
+    out = REPO / "outputs" / run / f"pred_{name or pathlib.Path(ckpt).stem}"
+    out.mkdir(parents=True, exist_ok=True)
+    for s, dets in res.items():
+        (out / f"{s}.json").write_text(json.dumps(dets))
+    subprocess.run([sys.executable, str(REPO / "scripts/pv/eval_pv.py"), "metrics", "--coco",
+                    str(REPO / "data/pv/coco"), "--pred", str(out), "--sets", ",".join(set_list)], check=True)
+
+
+@app.local_entrypoint()
+def upload_pack(src: str, name: str):
+    """Pack a dataset folder (its contents: *.json + images/) into packs/<name>.tar; a run with --pack <name>
+    unpacks it to data/<name>. Re-using a name replaces it. Example: --src data/pv/coco --name pv_coco"""
+    src_p = REPO / src
+    if not src_p.is_dir():
+        raise SystemExit(f"not a folder: {src_p}")
+    tar_p = REPO / "data" / f"pack_{name}.tar"
+    members = [p.name for p in src_p.iterdir() if p.name != "preview"]
+    subprocess.run(["tar", "-cf", str(tar_p), "-C", str(src_p), *members], check=True)
+    print(f"uploading {tar_p.stat().st_size / 1e9:.2f} GB to volume drone-train:/{PACK_DIR}/{name}.tar ...")
+    t0 = time.time()
+    with vol.batch_upload(force=True) as batch:
+        batch.put_file(str(tar_p), f"/{PACK_DIR}/{name}.tar")
+    tar_p.unlink()
+    print(f"done in {(time.time() - t0) / 60:.1f} min")
+
+
 @app.local_entrypoint()
 def upload_weights(path: str):
     """Upload a local checkpoint, keeping its path (outputs/... → /outputs/... in the volume)."""
@@ -552,14 +622,14 @@ def upload_weights(path: str):
 
 @app.local_entrypoint()
 def train(cfg: str = "detection/configs/deim/deim_dfine_s_all_gpu_lowlr.yml",
-          init: str = "outputs/deim_dfine_s_all_gpu/best_stg1.pth"):
+          init: str = "outputs/deim_dfine_s_all_gpu/best_stg1.pth", pack: str = ""):
     """Start a training and return at once (always use `modal run --detach ...`).
 
     spawn() hands the job to Modal and the local process exits within seconds. With .remote()
     the local process waited for hours, and when it was killed (low memory on the PC) Modal
     received a cancellation and stopped the run despite --detach.
     """
-    call = train_remote.spawn(cfg, init)
+    call = train_remote.spawn(cfg, init, None, pack)
     run = next((ln.split(":", 1)[1].split("#")[0].strip().rstrip("/").split("/")[-1]
                 for ln in (REPO / cfg).read_text(encoding="utf-8").splitlines() if ln.startswith("output_dir:")), "?")
     print(f"started: {call.object_id}  (progress: modal run scripts/modal_train.py::status --run {run})")

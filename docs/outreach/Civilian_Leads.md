@@ -1,6 +1,6 @@
 # Civilian Leads: GPS-Free Navigation
 
-> **Update 2026-10-30:** these are now **Phase 0** leads (navigation module for civilian operators, early revenue). Rescue & humanitarian leads: `Rescue_Humanitarian_Leads.md`. The Estonian PPA lead falls under the open question in `Red_Lines.md` section 1.
+> **Update 2026-11-12:** these are **navigation-module** leads (civilian operators); no longer Phase 0, which is now the solar inspection service (`docs/market/Agri_Solar_Use_Cases.md`). DroneFlight Romania (solar inspection) is also a solar partner lead. Rescue & humanitarian leads: `Rescue_Humanitarian_Leads.md`. The Estonian PPA lead falls under the open question in `Red_Lines.md` section 1.
 
 Researched 2026-10-14. Follows `Civilian_Use_Cases.md`. For each use case: who has **documented** GPS problems, and who **likely needs** the module.
 

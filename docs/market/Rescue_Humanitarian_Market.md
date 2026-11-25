@@ -1,6 +1,6 @@
 # Rescue & Humanitarian Market: Use Cases, Competition, Money
 
-Researched 2026-10-30. Goes with `Product_Vision.md`. Older research (`Civilian_Use_Cases.md`) is still valid for the navigation-module revenue line (Phase 0).
+Researched 2026-10-30. Goes with `Product_Vision.md`. Older research (`Civilian_Use_Cases.md`) covers the navigation-module revenue line. **Update 2026-11-12:** Phase 0 revenue is now solar-park inspection (`Agri_Solar_Use_Cases.md`); rescue is one vertical of the platform (`Product_Vision.md`).
 
 ## Key findings
 1. **Salvamont România is already well equipped with basic thermal drones.** Vodafone donated DJI Mavic 3T drones (40 delivered Dec 2025; reports of 150–250 drones nationally, one AI + thermal drone per county/local service). They also use 4G/5G "signal bubble" drones as mobile cell towers. → We **can't** sell "a drone with a thermal camera" in Romania. Our value has to be what DJI-donated drones don't do: **autonomous wide-area search beyond line of sight, link-loss autonomy, GPS-free navigation, delivery.**
@@ -63,7 +63,7 @@ The sweet spot is where **rescue + GPS jamming + weak coverage** overlap. There 
 
 - **Mountain rescue alone is a small, poor market.** Teams are volunteer- or county-funded, and in Romania they already get DJI drones for free from sponsors. Great for pilots, credibility and press; weak for revenue.
 - **The money comes from four places:**
-  1. **Navigation module sales to civilian operators** (Phase 0): BVLOS inspection/delivery in jammed areas. Business customers, faster decisions. Rough price: €5–15k per unit + yearly software licence.
+  1. **Navigation module sales to civilian operators** (was Phase 0; now replaced by solar inspection, see `Agri_Solar_Use_Cases.md`): BVLOS inspection/delivery in jammed areas. Business customers, faster decisions. Rough price: €5–15k per unit + yearly software licence.
   2. **Grants** (years 0–3): Horizon Europe Cluster 3 (disaster resilience), EIC Accelerator, Interreg, ESA, Romanian/EU structural funds. A humanitarian mission scores well. Can realistically fund much of the R&D.
   3. **Public-safety procurement** (years 1–3+): rescue services, fire brigades, civil protection in the Nordics/Baltics/Alps, where budgets are bigger and jamming is real. Rough price: €30–100k per system + training + support contracts. Broaden from "mountain rescue" to **"search and rescue for emergency services"** (missing persons, floods, wildfires): a much larger market.
   4. **Services**: drone-search-as-a-service for counties/resorts/insurers; training; data analysis.

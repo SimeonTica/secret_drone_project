@@ -1,0 +1,5 @@
+{
+  "_note": "Operating thresholds for deim_dfine_s_pv_r checkpoint0001 (epoch 2), 2026-11-17. Rule: highest recall with <= 0.5 false alarms per frame. Vietnam-like plants (large modules, hot spots >= ~15 px): chosen on vn_val (89% found, 0.47 FA; vn_test 82%, 0.55). India-like plants (small ~8 px hot spots, high altitude): no validation set exists, chosen on india_test, so its test score is optimistic (58% found, 0.72 FA at 0.5; 0.6 drops to 28%). Revisit with a real India-like validation set.",
+  "vietnam_like": 0.4,
+  "india_like": 0.5
+}

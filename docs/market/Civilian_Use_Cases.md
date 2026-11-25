@@ -1,6 +1,6 @@
 # Civilian Use Cases: Is GPS-Free Navigation Useful?
 
-> **Update 2026-10-30:** the main product is now the rescue & humanitarian drone (`Product_Vision.md`, `Rescue_Humanitarian_Market.md`). This file still applies to **Phase 0**: selling the navigation module to civilian operators for early revenue.
+> **Update 2026-11-12:** Phase 0 (early revenue) is now the **solar-park inspection service** (`Product_Vision.md`, `Agri_Solar_Use_Cases.md`). The navigation module is part of the shared core and still sellable on its own if a customer asks; this file covers that market. Demand looked thin, which is one reason it stopped being Phase 0.
 
 Researched 2026-10-14. Companion to `Competitor_Research.md`. Sources are mostly press releases and news; no operator has published how it handles GPS loss.
 

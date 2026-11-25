@@ -25,3 +25,7 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local tool state
+.claude/scheduled_tasks.lock
+graphify-out/cache/
