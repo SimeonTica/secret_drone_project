@@ -198,6 +198,8 @@ def main(a):
             opt.step()
             sched.step()
             losses.append(loss.item())
+            if len(losses) % 1000 == 0:
+                say(f"  step {len(losses)}/{len(dl)} loss {np.mean(losses[-1000:]):.4f} {len(losses) / (time.time() - t0):.1f} it/s")
         val = evaluate(model, a.data, split["val"], dev)
         torch.save({"model": model.state_dict(), "epoch": ep, "val": val}, os.path.join(a.out, f"epoch_{ep:03d}.pth"))
         history.append({"epoch": ep, "loss": float(np.mean(losses)), **val})
