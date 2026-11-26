@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PV Review</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --text:#e8e8e8; --muted:#9aa0a6; --accent:#4ea1ff; --ok:#3ecf8e; --line:#2c3038; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif; }
+  header { display:flex; gap:16px; align-items:center; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .muted { color:var(--muted); }
+  .bar { flex:1; min-width:120px; height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--ok); }
+  main { padding:12px 16px; max-width:1500px; margin:0 auto; }
+  .q { font-size:15px; margin:4px 0 2px; }
+  .help { color:var(--muted); font-size:13px; margin-bottom:8px; white-space:pre-line; }
+  .info { font-family:ui-monospace, monospace; font-size:12px; color:var(--muted); margin:6px 0; white-space:pre-line; }
+  .imgs { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start; }
+  figure { margin:0; background:var(--panel); padding:6px; border-radius:6px; border:1px solid var(--line); }
+  figure img, figure canvas { display:block; max-width:100%; image-rendering:pixelated; }
+  figcaption { color:var(--muted); font-size:12px; margin-top:4px; max-width:640px; }
+  .opts { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:9px 14px; font-size:14px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.sel { background:var(--accent); border-color:var(--accent); color:#000; font-weight:600; }
+  button kbd { background:#0006; border-radius:3px; padding:0 5px; margin-right:6px; font-size:12px; }
+  .nav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  input[type=text], input[type=number] { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; }
+  .note { width:min(600px, 100%); }
+  .saved { color:var(--ok); min-width:60px; }
+  .boxlist { font-size:12px; color:var(--muted); margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">PV Review</h1>
+  <span id="who" class="muted"></span>
+  <div class="bar"><div id="prog" style="width:0"></div></div>
+  <span id="count" class="muted"></span>
+</header>
+<main>
+  <div class="q" id="question"></div>
+  <div class="help" id="help"></div>
+  <div class="info" id="info"></div>
+  <div class="imgs" id="imgs"></div>
+  <div class="boxlist" id="boxlist"></div>
+  <div class="opts" id="opts"></div>
+  <div class="nav">
+    <button id="prev">&larr; Prev</button>
+    <button id="next">Next &rarr;</button>
+    <button id="unans">Next unanswered (U)</button>
+    <span class="muted">Go to #</span><input type="number" id="goto" style="width:80px" min="1">
+    <input type="text" id="note" class="note" placeholder="optional note (saved with the answer)">
+    <span class="saved" id="saved"></span>
+  </div>
+</main>
+<script>
+let T, A = {}, i = 0, boxes = [], cls = null, drawing = null, selBox = -1, img = null, scale = 1;
+const $ = id => document.getElementById(id);
+
+async function init() {
+  T = await (await fetch('/api/task')).json();
+  A = await (await fetch('/api/answers')).json();
+  $('title').textContent = T.title;
+  $('who').textContent = `annotator: ${T.annotator} · part ${T.part}`;
+  $('question').textContent = T.question || '';
+  $('help').textContent = T.help || '';
+  const first = T.items.findIndex(it => !A[it.id]);
+  i = first < 0 ? 0 : first;
+  if (T.mode === 'boxes') cls = T.classes[0].key;
+  show();
+}
+
+function progress() {
+  const n = T.items.filter(it => A[it.id]).length;
+  $('prog').style.width = (100 * n / T.items.length) + '%';
+  $('count').textContent = `${n} / ${T.items.length} done · item ${i + 1}`;
+}
+
+function show() {
+  const it = T.items[i], ans = A[it.id];
+  $('info').textContent = it.info || '';
+  $('note').value = ans ? (ans.note || '') : '';
+  $('saved').textContent = '';
+  const box = $('imgs'); box.innerHTML = '';
+  it.images.forEach((im, k) => {
+    const f = document.createElement('figure');
+    if (T.mode === 'boxes' && k === 0) {
+      const c = document.createElement('canvas'); c.id = 'cv'; f.appendChild(c);
+      img = new Image(); img.onload = () => { setupCanvas(c); }; img.src = '/files/' + im.src;
+    } else {
+      const e = document.createElement('img'); e.src = '/files/' + im.src; f.appendChild(e);
+    }
+    const cap = document.createElement('figcaption'); cap.textContent = im.caption || ''; f.appendChild(cap);
+    box.appendChild(f);
+  });
+  boxes = (T.mode === 'boxes' && ans && ans.boxes) ? JSON.parse(JSON.stringify(ans.boxes)) : [];
+  selBox = -1;
+  renderOpts(); progress();
+}
+
+function renderOpts() {
+  const o = $('opts'); o.innerHTML = '';
+  const it = T.items[i], ans = A[it.id];
+  if (T.mode === 'choice') {
+    T.options.forEach((op, k) => {
+      const b = document.createElement('button');
+      b.innerHTML = `<kbd>${k + 1}</kbd>${op.label}`;
+      if (ans && ans.choice === op.key) b.className = 'sel';
+      b.onclick = () => choose(op.key);
+      o.appendChild(b);
+    });
+  } else {
+    T.classes.forEach((c, k) => {
+      const b = document.createElement('button');
+      b.innerHTML = `<kbd>${k + 1}</kbd>${c.label}`;
+      if (cls === c.key) b.className = 'sel';
+      b.onclick = () => { cls = c.key; if (selBox >= 0) { boxes[selBox].cls = c.key; draw(); } renderOpts(); };
+      o.appendChild(b);
+    });
+    const done = document.createElement('button'); done.innerHTML = '<kbd>S</kbd>Save boxes &amp; next'; done.onclick = () => saveBoxes(); o.appendChild(done);
+    const none = document.createElement('button'); none.innerHTML = '<kbd>N</kbd>No faults in this image'; none.onclick = () => { boxes = []; saveBoxes(); }; o.appendChild(none);
+    const st = ans ? (ans.boxes && ans.boxes.length ? `saved: ${ans.boxes.length} box(es)` : 'saved: no faults') : 'not saved yet';
+    $('boxlist').textContent = `${boxes.length} box(es) on screen · ${st}`;
+  }
+}
+
+async function post(rec) {
+  await fetch('/api/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) });
+  A[rec.id] = rec; $('saved').textContent = 'saved ✓';
+}
+
+async function choose(key) {
+  const it = T.items[i];
+  await post({ id: it.id, choice: key, note: $('note').value });
+  renderOpts(); progress();
+  setTimeout(() => { if (i < T.items.length - 1) { i++; show(); } }, 150);
+}
+
+async function saveBoxes() {
+  const it = T.items[i];
+  await post({ id: it.id, choice: boxes.length ? 'boxes' : 'none', boxes: boxes, note: $('note').value });
+  if (i < T.items.length - 1) { i++; show(); } else { renderOpts(); progress(); }
+}
+
+// ---------- box drawing (coordinates stored normalised 0..1 of the original image)
+function setupCanvas(c) {
+  const maxW = Math.min(window.innerWidth - 60, 1280);
+  scale = Math.min(2, maxW / img.naturalWidth);
+  c.width = img.naturalWidth * scale; c.height = img.naturalHeight * scale;
+  const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  c.onmousedown = e => {
+    const [x, y] = pos(e);
+    const hit = boxes.findIndex(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+    if (hit >= 0 && !e.shiftKey) { selBox = hit; draw(); return; }
+    drawing = { x0: x, y0: y, x1: x, y1: y, cls: cls };
+  };
+  c.onmousemove = e => { if (!drawing) return; const [x, y] = pos(e); drawing.x1 = x; drawing.y1 = y; draw(); };
+  c.onmouseup = () => {
+    if (!drawing) return;
+    const b = { x0: Math.min(drawing.x0, drawing.x1), y0: Math.min(drawing.y0, drawing.y1), x1: Math.max(drawing.x0, drawing.x1), y1: Math.max(drawing.y0, drawing.y1), cls: drawing.cls };
+    drawing = null;
+    if ((b.x1 - b.x0) * img.naturalWidth > 3 && (b.y1 - b.y0) * img.naturalHeight > 3) { boxes.push(b); selBox = boxes.length - 1; }
+    draw(); renderOpts();
+  };
+  draw();
+}
+
+function draw() {
+  const c = $('cv'); if (!c || !img) return;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const colors = ['#ff3b3b', '#ffb000', '#00d0ff', '#7CFC00', '#ff66ff', '#ffffff'];
+  const all = drawing ? boxes.concat([drawing]) : boxes;
+  all.forEach((b, k) => {
+    const ci = Math.max(0, T.classes.findIndex(c2 => c2.key === b.cls));
+    g.strokeStyle = colors[ci % colors.length]; g.lineWidth = (k === selBox) ? 3 : 1.5;
+    const x0 = Math.min(b.x0, b.x1) * c.width, y0 = Math.min(b.y0, b.y1) * c.height;
+    g.strokeRect(x0, y0, Math.abs(b.x1 - b.x0) * c.width, Math.abs(b.y1 - b.y0) * c.height);
+    g.fillStyle = g.strokeStyle; g.font = '12px sans-serif';
+    g.fillText(T.classes[ci].label, x0 + 2, Math.max(12, y0 - 3));
+  });
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 9) {
+    if (T.mode === 'choice' && T.options[n - 1]) choose(T.options[n - 1].key);
+    if (T.mode === 'boxes' && T.classes[n - 1]) { cls = T.classes[n - 1].key; if (selBox >= 0) { boxes[selBox].cls = cls; draw(); } renderOpts(); }
+  }
+  if (e.key === 'ArrowRight') $('next').click();
+  if (e.key === 'ArrowLeft') $('prev').click();
+  if (e.key === 'u' || e.key === 'U') $('unans').click();
+  if (T.mode === 'boxes') {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selBox >= 0) { boxes.splice(selBox, 1); selBox = -1; draw(); renderOpts(); }
+    if (e.key === 's' || e.key === 'S') saveBoxes();
+    if (e.key === 'n' || e.key === 'N') { boxes = []; saveBoxes(); }
+  }
+});
+$('prev').onclick = () => { if (i > 0) { i--; show(); } };
+$('next').onclick = () => { if (i < T.items.length - 1) { i++; show(); } };
+$('unans').onclick = () => { const k = T.items.findIndex((it, j) => j > i && !A[it.id]); const k2 = k >= 0 ? k : T.items.findIndex(it => !A[it.id]); if (k2 >= 0) { i = k2; show(); } };
+$('goto').onchange = e => { const k = parseInt(e.target.value, 10) - 1; if (k >= 0 && k < T.items.length) { i = k; show(); } };
+$('note').onchange = async () => { const it = T.items[i], ans = A[it.id]; if (ans) await post(Object.assign({}, ans, { note: $('note').value })); };
+init();
+</script>
+</body>
+</html>

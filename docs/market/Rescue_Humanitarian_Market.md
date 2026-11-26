@@ -1,6 +1,6 @@
 # Rescue & Humanitarian Market: Use Cases, Competition, Money
 
-Researched 2026-10-30. Goes with `Product_Vision.md`. Older research (`Civilian_Use_Cases.md`) is still valid for the navigation-module revenue line (Phase 0).
+Researched 2026-10-30. Goes with `Product_Vision.md`. Older research (`Civilian_Use_Cases.md`) covers the navigation-module revenue line. **Update 2026-11-12:** Phase 0 revenue is now solar-park inspection (`Agri_Solar_Use_Cases.md`); rescue is one vertical of the platform (`Product_Vision.md`).
 
 ## Key findings
 1. **Salvamont România is already well equipped with basic thermal drones.** Vodafone donated DJI Mavic 3T drones (40 delivered Dec 2025; reports of 150–250 drones nationally, one AI + thermal drone per county/local service). They also use 4G/5G "signal bubble" drones as mobile cell towers. → We **can't** sell "a drone with a thermal camera" in Romania. Our value has to be what DJI-donated drones don't do: **autonomous wide-area search beyond line of sight, link-loss autonomy, GPS-free navigation, delivery.**
@@ -10,7 +10,24 @@ Researched 2026-10-30. Goes with `Product_Vision.md`. Older research (`Civilian_
    → Good news: the demand is real and Salvamont is open to new technology. Bad news: we're not the first; we need to find out who built these (possible partners or competitors).
 3. **Phone detection exists as a product:** Lifeseeker (Centum, Spain) finds phones without coverage from the air; vendor claims 1,000+ rescues, 25 countries. Avalanche-beacon drones are still research (Univ. of Bologna, TUM). → Phase 3: partner/integrate rather than build.
 4. **Humanitarian drones in conflict zones: no operational programme found (2026).** WFP's autonomous delivery work (AHEAD, with DLR) is ground robots. Armed drones are attacking aid convoys in Ukraine and Sudan; the ICRC warns drones make communities "paranoid". Experts (e.g. Nathaniel Raymond, Yale, co-author of humanitarian drone guidelines) argued drone aid delivery in Ukraine would add risk without much benefit. → Phase 4 is a long-term mission, not a market we can sell into now.
-5. **EU funding fits well:** Horizon Europe topic **HORIZON-CL3-2026-01-DRS-03** ("innovative tools… for search and rescue in hazardous conditions", explicitly mentions autonomous drones). Deadline **5 Nov 2026**: too soon for us, but this topic family recurs. Plan to join a consortium for the next call.
+5. **Selling point: speed against ground teams, and it scales** (estimates 2026-11-11, to be checked with Salvamont's own numbers):
+
+   | 1 km² searched by | Time | Notes |
+   |---|---|---|
+   | 10-person ground line, open meadow (30–50 m spacing, ~2 km/h) | ~1.5–2 h | + 1–3 h approach walk in the mountains |
+   | 10-person ground line, forest (~20 m spacing, ~1 km/h) | ~5–8 h | rule of thumb: 20–100 searcher-hours per km² of forest |
+   | 10-person careful grid, dense or steep forest (5–10 m spacing) | ~20–30 h | needed for an unresponsive person |
+   | **One drone at 50 m, 8 m/s** (visible strip ~72 m) | **~20–30 min** | ~1 km² per battery; starts minutes after arrival |
+
+   - **10–50× faster than a ground team** in forest, no approach walk, and it can fly at night when thermal works best. Detection on our test sets (v6 + software re-look, 2026-11-11): 83 % of people found in visible, 92 % in thermal, 95 % on NOMAD; comparable to a wide ground line, which also misses people.
+   - **Easily parallel:** each drone takes its own segment (search areas are already split into 0.1–1 km² segments). Because the search is autonomous, **one operator can supervise several drones**; ground teams scale only with trained people, who must also walk in. 3 drones ≈ 3 km² per battery cycle.
+   - **Honest limit:** dense canopy. The drone does not replace ground teams there; it clears the open and semi-open segments fast and sends teams to its alerts and to the forest it cannot see into. The pitch is **searcher-hours saved and time to first find**, not "no more ground teams".
+   - This is also the difference from the DJI Mavic 3T drones Salvamont already has: those need one pilot each, flying and watching the video by hand.
+   - Per km², all estimates: piloted drone with a human watching the video ~1–2 h (2 people per drone: pilot + observer; slower and lower flight for human eyes, ~45 m useful strip, fatigue after ~20–30 min; reviewing recorded footage afterwards adds ~1–2 h); **piloted drone + AI alerts ~30–60 min hand-flown, ~25–35 min on a waypoint mission** (1 pilot per drone, line of sight only); **autonomous drone + AI ~20–30 min, one operator for several drones** (beyond line of sight needs EASA specific-category approval). Piloted + AI already partly exists (DJI enterprise person detection), so our edge is small-person detection tuned for SAR, the re-look, link-loss autonomy and several drones per operator. D9 measures the drone against a human watching the same video.
+   - **How many searches (Romania)?** Salvamont: ~6,500 rescue actions and 7,562 people in 2024 (4,080 in winter, mostly ski slopes); 7,247 actions / 8,025 people in 2025; 14,469 dispatch calls in 2021. No national count of searches for lost people is published. Clues: dog teams took part in 68 search operations in 2021 (a lower bound); Salvamont Bihor 2024: 7 interventions for 13 lost or stuck people out of 188 rescued. Our rough guess: ~250–650 lost / stuck cases a year, of which maybe 100–300 become real area searches. Searches by police, IGSU and gendarmerie (dementia, children, floods) come on top. Ask Salvamont's national dispatch for the real figure.
+   - **Staffing shortage makes the pitch stronger:** 326 Salvamont rescuers employed nationally where 1,531 would be appropriate (head of Salvamont, Sabin Cornoiu); staffing coverage 17.85 %; no hiring for 3–4 years (March 2025). One rescuer supervising several search drones answers this directly. Sources: stiripesurse.ro (2024 report; "Oamenii sunt epuizați"), informat.ro (2025), spotmedia.ro (2021), salvamontbihor.ro (Raport de activitate 2024), g4media.ro, digi24.ro (2026-11-11 search).
+
+6. **EU funding fits well:** Horizon Europe topic **HORIZON-CL3-2026-01-DRS-03** ("innovative tools… for search and rescue in hazardous conditions", explicitly mentions autonomous drones). Deadline **5 Nov 2026**: too soon for us, but this topic family recurs. Plan to join a consortium for the next call.
 
 ## Where the full product fits best
 The sweet spot is where **rescue + GPS jamming + weak coverage** overlap. There every feature matters and governments pay:
@@ -46,7 +63,7 @@ The sweet spot is where **rescue + GPS jamming + weak coverage** overlap. There 
 
 - **Mountain rescue alone is a small, poor market.** Teams are volunteer- or county-funded, and in Romania they already get DJI drones for free from sponsors. Great for pilots, credibility and press; weak for revenue.
 - **The money comes from four places:**
-  1. **Navigation module sales to civilian operators** (Phase 0): BVLOS inspection/delivery in jammed areas. Business customers, faster decisions. Rough price: €5–15k per unit + yearly software licence.
+  1. **Navigation module sales to civilian operators** (was Phase 0; now replaced by solar inspection, see `Agri_Solar_Use_Cases.md`): BVLOS inspection/delivery in jammed areas. Business customers, faster decisions. Rough price: €5–15k per unit + yearly software licence.
   2. **Grants** (years 0–3): Horizon Europe Cluster 3 (disaster resilience), EIC Accelerator, Interreg, ESA, Romanian/EU structural funds. A humanitarian mission scores well. Can realistically fund much of the R&D.
   3. **Public-safety procurement** (years 1–3+): rescue services, fire brigades, civil protection in the Nordics/Baltics/Alps, where budgets are bigger and jamming is real. Rough price: €30–100k per system + training + support contracts. Broaden from "mountain rescue" to **"search and rescue for emergency services"** (missing persons, floods, wildfires): a much larger market.
   4. **Services**: drone-search-as-a-service for counties/resorts/insurers; training; data analysis.

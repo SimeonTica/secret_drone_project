@@ -1,0 +1,38 @@
+diff --git a/engine/solver/det_solver.py b/engine/solver/det_solver.py
+index b9abf22..1c495d7 100644
+--- a/engine/solver/det_solver.py
++++ b/engine/solver/det_solver.py
+@@ -69,7 +69,8 @@ class DetSolver(BaseSolver):
+                 self.train_dataloader.sampler.set_epoch(epoch)
+ 
+             if epoch == self.train_dataloader.collate_fn.stop_epoch:
+-                self.load_resume_state(str(self.output_dir / 'best_stg1.pth'))
++                # no reload of best_stg1.pth (best TILE-val epoch): the no-aug stage continues from
++                # the latest weights, as the LR schedule assumes; epochs are judged on full frames
+                 self.ema.decay = self.train_dataloader.collate_fn.ema_restart_decay
+                 print(f'Refresh EMA at epoch {epoch} with decay {self.ema.decay}')
+ 
+@@ -96,9 +97,11 @@ class DetSolver(BaseSolver):
+ 
+             self.last_epoch += 1
+ 
+-            if self.output_dir and epoch < self.train_dataloader.collate_fn.stop_epoch:
+-                checkpoint_paths = [self.output_dir / 'last.pth']
+-                # extra checkpoint before LR drop and every 100 epochs
++            if self.output_dir:
++                # last.pth only before the no-aug stage (as upstream); checkpoint00NN.pth for every
++                # epoch incl. no-aug ones, which upstream never saves (they are kept only as
++                # best_stg2.pth when the tile val AP improves, else thrown away)
++                checkpoint_paths = [self.output_dir / 'last.pth'] if epoch < self.train_dataloader.collate_fn.stop_epoch else []
+                 if (epoch + 1) % args.checkpoint_freq == 0:
+                     checkpoint_paths.append(self.output_dir / f'checkpoint{epoch:04}.pth')
+                 for checkpoint_path in checkpoint_paths:
+@@ -151,7 +154,7 @@ class DetSolver(BaseSolver):
+                 elif epoch >= self.train_dataloader.collate_fn.stop_epoch:
+                     best_stat = {'epoch': -1, }
+                     self.ema.decay -= 0.0001
+-                    self.load_resume_state(str(self.output_dir / 'best_stg1.pth'))
++                    # (no reload of best_stg1.pth, see above)
+                     print(f'Refresh EMA at epoch {epoch} with decay {self.ema.decay}')
+ 
+ 

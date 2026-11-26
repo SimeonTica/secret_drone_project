@@ -1,0 +1,41 @@
+# v6 FINE-TUNE (2026-11-10): v4 epoch 4 (the best model so far) a few more epochs on the
+# CLEANED lists (see deim_dfine_s_v6_fresh.yml for what was dropped), at half v4's LR, so the
+# bias learned from unlabelled people (~2-3 % of v4's tiles) is overwritten without forgetting.
+#
+# Budget: ~40 min per epoch on an RTX 5090 (batch 32), 3 epochs ~ 2 h.
+#
+# Starting checkpoint: download it from Modal first
+#   modal volume get drone-train /outputs/deim_dfine_s_v4_16e/checkpoint0004.pth outputs/deim_dfine_s_v4_16e/checkpoint0004.pth
+# RunPod: tmux new -s train 'CFG=detection/configs/deim/deim_dfine_s_v6_ft.yml INIT=outputs/deim_dfine_s_v4_16e/checkpoint0004.pth bash scripts/pod_train.sh'
+
+__include__: [
+  './deim_dfine_s_v4_16e.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_v6_ft
+
+train_dataloader:
+  dataset:
+    transforms:
+      policy:
+        epoch: [0, 2, 2]              # augmentation epochs 0-1, last epoch without
+  collate_fn:
+    mixup_epochs: [0, 2]
+    stop_epoch: 2
+
+epoches: 3
+flat_epoch: 1                         # LR decays from epoch 1
+no_aug_epoch: 1
+
+optimizer:                            # half of v4 (deim_dfine_s_all_gpu_lowlr)
+  type: AdamW
+  params:
+    -
+      params: '^(?=.*backbone)(?!.*bn).*$'
+      lr: 0.000025
+    -
+      params: '^(?=.*(?:norm|bn)).*$'
+      weight_decay: 0.
+  lr: 0.00005
+  betas: [0.9, 0.999]
+  weight_decay: 0.0001

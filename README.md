@@ -1,6 +1,6 @@
-# Search-and-Delivery Drone for Rescue and Humanitarian Aid
+# Autonomous Thermal Search Platform
 
-A long-range drone that finds people in harsh terrain and gets help to them, even when GPS and radio links fail.
+A drone that searches an area on its own with thermal and visible cameras and flags what doesn't belong (a missing person, a failing solar panel, a thirsty vine), even when GPS fails. Customers: solar parks first (cash now), crop insurers and vineyards (to validate), mountain rescue and humanitarian aid (the mission). Reframed 2026-11-12, draft pending both founders' agreement: [`docs/vision/Product_Vision.md`](docs/vision/Product_Vision.md).
 
 **Status (Nov 2026):** early stage. Two founders in Romania (ML + aerospace engineering). Currently building the **person detection module** (milestone D0: research and environment setup). Repository holds planning, research and technical design documents; code will follow in `detection/`.
 
@@ -19,9 +19,9 @@ Help people, never end lives. We work with **rescue services, civil protection a
 ## Roadmap (phases)
 | Phase | What | When |
 |---|---|---|
-| 0 | GPS-free navigation module (also sold to civilian BVLOS operators for early revenue) | now → ~month 9 |
-| 1 | Autonomous search payload (Jetson + cameras + software) on an existing PX4 drone; pilot with Salvamont | ~months 3–12 |
-| 2 | Precise delivery, night/snow localization, EASA approvals, disaster response | ~year 2 |
+| 0 | Solar-park thermography service: off-the-shelf DJI thermal drone + our AI analysis (early revenue) | now → ~month 6 |
+| 1 | Own payload (Jetson + cameras + software, GPS-free navigation) on an existing PX4 drone; tested in solar parks, then a Salvamont pilot; validate crop insurers and vineyards | ~months 3–12 |
+| 2 | From service to product (sell/license the payload); EASA BVLOS approval; rescue: precise delivery, night/snow localization, disaster response | ~year 2 |
 | 3 | Own airframe, radio relay, phone/beacon detection | year 2–3+ |
 | 4 | Conflict-zone humanitarian use with NGOs | year 3+ |
 
@@ -57,11 +57,14 @@ docs/
 **Market** (`docs/market/`)
 - [`Rescue_Humanitarian_Market.md`](docs/market/Rescue_Humanitarian_Market.md): use cases, competition, how we make money
 - [`Competitor_Research.md`](docs/market/Competitor_Research.md): GPS-denied navigation competitors
-- [`Civilian_Use_Cases.md`](docs/market/Civilian_Use_Cases.md): Phase 0 navigation-module market
+- [`Agri_Solar_Use_Cases.md`](docs/market/Agri_Solar_Use_Cases.md): solar inspection (Phase 0 revenue) and farming uses
+- [`Heating_Security_Use_Cases.md`](docs/market/Heating_Security_Use_Cases.md): district heating leak detection (winter) and site security add-on
+- [`Civilian_Use_Cases.md`](docs/market/Civilian_Use_Cases.md): navigation module for civilian BVLOS operators (no longer Phase 0)
 
 **Outreach** (`docs/outreach/`)
 - [`Rescue_Humanitarian_Leads.md`](docs/outreach/Rescue_Humanitarian_Leads.md): rescue services, NGOs, partners; discovery questions
-- [`Civilian_Leads.md`](docs/outreach/Civilian_Leads.md): Phase 0 navigation-module leads
+- [`Solar_Leads.md`](docs/outreach/Solar_Leads.md) and [`Solar_Messages.md`](docs/outreach/Solar_Messages.md): solar inspection discovery leads and first messages (Romanian)
+- [`Civilian_Leads.md`](docs/outreach/Civilian_Leads.md): navigation-module leads (plus DroneFlight Romania, relevant to solar)
 - [`LinkedIn_Outreach_Messages.md`](docs/outreach/LinkedIn_Outreach_Messages.md): early outreach (defence contacts dropped)
 
 **Finance** (`docs/finance/`)
@@ -150,6 +153,11 @@ python -m detection.data.tile data/splits_v3/train_airesq.json data/splits_v3/va
 ```
 - AIResQ split chosen by hand (like SARD), so test has snow and summer: test Holzgau (snow), Wertachtal (summer), Hochgrat (autumn); val Immenstadt, Scheidegg (snow); 12 locations train.
 - **Thermal frames are upscaled to 2048 px wide** (`tiler.THERMAL_WIDTH`), in training tiles, in evaluation and on the drone (`detect_frame(..., modality="thermal")`). Thermal cameras are ~640 px wide, so people are ~10 px (AIResQ benchmark median 9.9 px); AIResQ's own images are 640-px thermal upscaled ~3.2× (checked: shrinking them to 640 and back changes 0.4 grey levels). Done with smaller source tiles resized to 640 (a 640-px frame: 200-px tiles, ~12 per frame), so training and inference tiles are pixel-identical. `--thermal-width 0` switches it off.
+- **Visible frames with small people are upscaled** (`tiler.SMALL_PERSON_TARGET`, 2026-11-09): when the expected person size in a frame is below 28 px, the frame is upscaled so a typical person reaches 28 px, at most 2× (smaller source tiles, as for thermal). The model misses most visible people under 20 px, and those are almost all in frames where everyone is small (high altitude); a uniform 2× for every frame hurt the big people. On the drone the expected size comes from altitude and camera (`scale.person_px_from_altitude`, passed as `detect_frame(..., person_px=...)`); for datasets from the labels (`scale.person_px_from_labels`: median person size in the frame, empty frames take their folder's median). Training tiles for those frames, swapped into the v4 lists as `train_mix_v5` / `val_main_v5`:
+  ```powershell
+  python -m detection.data.tile data/splits_v3/train.json data/splits_v3/val.json --out data/tiles_all --small-target 28 --only-small --name-suffix _small
+  ```
+  Score with the same rule: `python -m detection.eval.evaluate ... --small-target 28` (off by default, so old numbers stay comparable).
 
 **Validation lists:** `val_main.json` = WiSARD val + a random ⅛ of the KIOS val tiles (KIOS's single crowd scene would otherwise be 47 % of val people); `val_main_v2` adds HERIDAL val, `val_main_v3` adds NOMAD val. Checkpoints are chosen on these; models are judged on full-frame test sets.
 
@@ -181,6 +189,10 @@ python -m detection.data.merge data/tiles_all/train.json data/tiles_all/train_ir
 # train (laptop: ~6.5 h per epoch, 16 epochs; rented RTX 5090 / H100: deim_dfine_s_all_gpu.yml, batch 32, 48 epochs)
 python third_party/DEIM/train.py -c detection/configs/deim/deim_dfine_s_all.yml --use-amp --seed 0 -t outputs/deim_dfine_s_kios_32e/best_stg1.pth
 ```
+**WiSARD label check** (`detection.data.wisard_clean`, 2026-11-10): 13 folders were never labelled (no label files, or only empty ones: `220109_Baker_Enterprise_IR_2`) although people are in them, and 3 test folders stop being labelled part-way (FHL IR_0404, FHL VIS_0407, Baker IR_1: people in the empty tail, checked by eye). Until then these frames counted as empty: people trained as background (5 train folders, 3,589 frames) and hits scored as false alarms. They are now dropped: the converter skips them, and existing split / tile lists were filtered in place (`python -m detection.data.wisard_clean <json files>`, backups in `data/backup_wisard_clean/`). `--audit` prints all folders; training folders with long empty stretches (Carnation FLIR IR, Airfield FLIR) are flagged but not yet checked.
+
+**Unlabelled people inside labelled frames** (`detection.data.drop_tiles`, 2026-11-10): v4 epoch 4 was run over all 177,090 train/val tiles on Modal (`modal run scripts/modal_train.py::check_tiles`, ~12 min L40S) and detections that overlap no label were reviewed. At score ≥ 0.5 they are mostly real unlabelled people in HERIDAL (park bystanders: only the search targets are labelled), KIOS (crowds), SARD (people in forest shade) and WiSARD (both cameras); in AIResQ and NOMAD mostly real false alarms (summit crosses, tyres, animals). The 1,652 such tiles of HERIDAL / KIOS / SARD / WiSARD were dropped from every tile list (`python -m detection.data.drop_tiles outputs/check_tiles_unlabelled.json data/tiles_all/*.json`, backups in `data/backup_drop_tiles/`, names in `data/tiles_all/dropped_unlabelled_people.txt`); AIResQ / NOMAD keep theirs as hard negatives. The model had trained on these tiles, so it finds only part of what is missing. Training on the cleaned lists: `deim_dfine_s_v6_fresh.yml` (from COCO) and `deim_dfine_s_v6_ft.yml` (from v4 epoch 4).
+
 Result: 104,019 training tiles (87,685 visible + 16,334 thermal, 22 GB), 21,581 val tiles (visible only: WiSARD's val location SkookumCreek has no thermal flight). Thermal frames (640×512) are one tile each, padded like at inference.
 
 ### Training on a rented GPU (RunPod)
@@ -189,11 +201,19 @@ Result: 104,019 training tiles (87,685 visible + 16,334 thermal, 22 GB), 21,581 
 powershell -ExecutionPolicy Bypass -File .\scripts\copy_to_pod.ps1 -PodHost <ip> -Port <port>
 ```
 ```bash
+# v6 (cleaned data): fine-tune of v4 e4 (3 epochs), then fresh from COCO (7 epochs), then the pod stops
+cd /workspace/Drone_Secret_Project && tmux new -s train 'touch /workspace/KEEP_POD_RUNNING; CFG=detection/configs/deim/deim_dfine_s_v6_ft.yml INIT=outputs/deim_dfine_s_v4_16e/checkpoint0004.pth MAX_HOURS=3 bash scripts/pod_train.sh; rm -f /workspace/KEEP_POD_RUNNING; CFG=detection/configs/deim/deim_dfine_s_v6_fresh.yml INIT=weights/deim_dfine_hgnetv2_s_coco_120e.pth MAX_HOURS=6 bash scripts/pod_train.sh'
+# full-frame scores of a pod checkpoint: put it in the Modal volume, then score (cleaned WiSARD lists: upload_lists)
+modal volume put drone-train outputs/deim_dfine_s_v6_ft/checkpoint0000.pth /outputs/deim_dfine_s_v6_ft/checkpoint0000.pth
+modal run scripts/modal_train.py::score --run deim_dfine_s_v6_ft --ckpt checkpoint0000.pth --name v6ft_e0 --out <dir> --cfg detection/configs/deim/deim_dfine_s_v6_ft.yml --frames
 # on the pod: installs, trains, resumes from last.pth after a crash/hang (3x), then stops the pod
 cd /workspace/Drone_Secret_Project && tmux new -s train 'bash scripts/pod_train.sh'
 tail -f outputs/deim_dfine_s_all_gpu/train.log
 ```
-- Pod: RunPod PyTorch template, PyTorch ≥ 2.7 with CUDA ≥ 12.8 (an RTX 5090 needs `sm_120` in `torch.cuda.get_arch_list()`), "SSH terminal access" on (the copy needs the direct IP + port). `/workspace` survives stopping the pod, not terminating it.
+- Pod: RunPod PyTorch template, PyTorch ≥ 2.7 with CUDA ≥ 12.8 (an RTX 5090 needs `sm_120` in `torch.cuda.get_arch_list()`), "SSH terminal access" on (the copy needs the direct IP + port).
+- **Stopping a pod keeps only its volume disk.** Without one (`volumeInGb: 0`, the default on some templates) `/workspace` is on the container disk and is wiped on stop: the v6 fresh run lost epochs 5–6 that way (2026-11-11). Copy every checkpoint to the PC as soon as it is written; `pod_v6_chain.sh` waits for `/workspace/SYNCED_FINAL` (touched by the PC after the last download) before it stops the pod.
+- Test the upload speed first (one 30 MB `scp`): some hosts give ~0.2 MB/s per connection. `copy_to_pod.ps1 -Streams 8` is the safe maximum (the pod's sshd drops some of 16 connections opened at once; just run the script again, it resends only missing files); `-NoOldCheckpoints` leaves out the ~475 MB of old start checkpoints.
+- Resume a run on a new pod: copy its last `checkpointNNNN.pth` to `outputs/<run>/last.pth`; `pod_train.sh` resumes from it (epoch, optimizer, EMA and AMP state; the LR follows from the iteration number, so the schedule continues), e.g. `ONLY_FRESH=1 DEADLINE_H=2 WAIT_MIN=60 bash scripts/pod_v6_chain.sh`.
 - RTX 5090, batch 32: ~0.37 s/step, ~23 min per epoch with val, ~19 h for 48 epochs.
 - Pitfalls the script handles: PEP 668 blocks pip on RunPod images (`PIP_BREAK_SYSTEM_PACKAGES=1`); `mlflow` cannot replace Debian's `blinker` (`--ignore-installed blinker`, our requirements are optional for training); the 1024 open-file limit breaks the DataLoader (`received 0 items of ancdata`, so `ulimit -n 65536`).
 
@@ -224,6 +244,7 @@ modal run scripts/modal_train.py::download --run deim_dfine_s_v3_test
 ### `patches/`: our changes to DEIM
 `third_party/` is not in git, so changes to DEIM are kept as patch files (made against DEIM commit `09d35d5`) and applied after cloning (`pod_train.sh` applies them itself):
 - `deim_small_safe_zoomout.patch` (apply second): registers `SmallSafeZoomOut` from `detection/augment.py` so configs can use it. Zoom-out only on tiles whose smallest person is ≥ 24 px (factor ≤ 1.6, so nobody ends below ~15 px), border in the tile's mean colour.
+- `deim_noaug_stage.patch` (apply third): `checkpointNNNN.pth` is saved for every epoch, also the no-aug epochs (DEIM saved them only before `stop_epoch`), and DEIM no longer reloads `best_stg1.pth` (the best *tile-val* epoch) at `stop_epoch` or after a stage-2 epoch without tile-val gain. Tile-val AP does not pick the best model on full frames, so every epoch is kept and judged there.
 - `deim_torchvision_0.21.patch`: torchvision ≥ 0.21 calls `transform` / `make_params` instead of `_transform` / `_get_params`, so DEIM's own transforms (`PadToSize`, `ConvertBoxes`, `ConvertPILImage`) crashed with `NotImplementedError` in the DataLoader. The patch aliases the old names; it works on old and new torchvision. Needed on an RTX 5090, whose cu128 builds start at torchvision 0.21.
 
 Checkpoints and logs go to `outputs/<config name>/` (git-ignored); `best_stg1.pth` / `best_stg2.pth` are the best checkpoints on val. The config explains each change from DEIM's defaults: 1 class (`num_classes: 2` because the person id is 1), no Mosaic and limited zoom-out (both would shrink 12-px people), batch 4 for a 4 GB GPU with the learning rate scaled down. `deim_dfine_s_kios.yml` keeps DEIM's 72-epoch schedule (~3 days locally); `_32e` is the same setup with a shorter schedule.
@@ -244,6 +265,56 @@ python -m detection.eval.report outputs/eval/kios_32e --image-dir data/raw
 - Also: recall by person size and by group, AP@0.3 and AP@0.5, seconds per frame.
 - `report.html` (next to `summary.json`) shows crops of misses (smallest first, with any sub-threshold detection nearby), false alarms (most confident first), a sample of hits and the worst full frames.
 - **Tile merging:** boxes touching an inner tile edge may be cut-off people. With `edge_aware` (default) the complete box from the neighbouring tile wins over a higher-scoring cut box and takes the group's best score; `greedy` keeps the highest score only.
+
+**Per-person recall over a search** (`detection.eval.per_person`, 2026-11-09): the rescue team gets the signal when a person is detected in *any* frame while in view, so this is the number to push towards 100 %. People are linked into tracks across the labelled video frames (no dataset has person ids; camera cuts split a person into several tracks, so it errs on the strict side); a person is found if detected at the per-frame threshold in ≥ 1 (or ≥ 2) of the evaluated frames. Needs `frames.json` (Modal: `score ... --frames`):
+```powershell
+python -m detection.eval.per_person <eval dir> --labels data/splits_v3/test.json      # WiSARD, SARD
+python -m detection.eval.per_person <eval dir> --labels data/splits_v3/test_nomad.json
+python -m detection.eval.per_person <eval dir> --labels data/splits_ir/test_ir.json   # WiSARD IR
+```
+v4 epoch 4, 0.5 false alarms per frame, people in view in ≥ 3 evaluated frames (every 8th frame), found ≥ 1×:
+
+| set | per frame | per person | 10-20 px people (per person) |
+|---|---|---|---|
+| SARD | 0.873 | 0.983 | 7/8 |
+| NOMAD (~7 frames per person) | 0.373 | 0.862 | 5/6 |
+| WiSARD visible | 0.636 | 0.772 | 3/15 |
+| WiSARD thermal | 0.726 | 0.875 | 40/47 |
+
+WiSARD rows without the unlabelled frames (see *WiSARD label check* below; before: visible 0.575 / 0.723, thermal 0.637 / 0.812). Visible 10-20 px people are missed in every frame, not in some (crops: many are not recognisable by eye either); thermal finds most of them. HERIDAL and AIResQ are single photos: no tracks.
+
+**One alert per object** (`detection.eval.temporal`, 2026-11-10): boxes are linked into tracks and each track alerts once, so a stump the operator has dismissed does not come back every frame; at the same number of false alerts to check, the threshold can go lower. Per-person recall at 50 false alerts per 100 processed frames, every box alerts → one alert per object: WiSARD visible 0.772 → 0.832, thermal 0.875 → 0.896 (at 20: 0.792 → 0.865), SARD 0.983 (same). Re-scoring boxes by their track history did not help: false alarms are as persistent as people. Needs continuous video (not NOMAD).
+
+**Miss review** (`detection.eval.misses`, 2026-11-10): every person never found over a search (in view in >= 3 frames, 0.5 false alarms per frame) gets a crop on a contact sheet (label green, model boxes red with score) plus size, best score, contrast and distance to the edge in `misses.json`: `python -m detection.eval.misses <eval dir> --labels data/splits_v3/test.json`. v4 epoch 4: 46 missed (WiSARD visible 23 of 101, thermal 12 of 96, SARD 2 of 119, NOMAD 9 of 65). 35 of them had a box in the right place below the threshold. Visible: mostly 16–24 px people on the FHL cliff flight (VIS_0401), often two standing together under one box; a few under canopy; 3 clear misses (crouching people in snow, a person on rocks). Thermal: mostly 9–12 px warm blobs scored 0.15–0.42 (threshold 0.46). NOMAD: people in tree shade or lying down; every actor missed at 50–90 m is found lower down. This led to the re-look idea in `Person_Detection_Plan.md` (D7b).
+
+**Software re-look** (`detection.eval.relook` + `modal run scripts/modal_train.py::relook`, 2026-11-10): every box below the alert threshold (score >= 0.05) is cut out of the same frame, scaled so it is 48 px, re-scored, and alerts if the re-look score is >= 0.4. Per person, v4 epoch 4: WiSARD visible 0.772 -> 0.851 at 0.65 false alarms per frame (first look alone needs 2 FA/frame for 0.851), thermal 0.875 -> 0.917 at 1.1 (first look: 2.0), SARD 0.983 -> 0.992, NOMAD 0.862 -> 0.923 at 1.2. Details and caveats in `Person_Detection_Plan.md` (D7b).
+
+**Cross-camera check** (`detection.eval.cross_camera`, 2026-11-10): on the 4 paired WiSARD flights each candidate's spot is mapped into the other camera at the same moment and scored there (`modal run scripts/modal_train.py::relook --images ...`). Thermal confirms 97 % of real visible alerts and only 29 % of false ones; visible confirms only 79 % of real thermal alerts (canopy, tiny people) and 39 % of real thermal queue candidates. So: visible candidates need thermal agreement, thermal candidates are only ranked by visible agreement. Details in `Person_Detection_Plan.md` (D7b).
+
+**v6: cleaned data, from COCO** (`deim_dfine_s_v6_fresh.yml`, 7 epochs on an RTX 4090, 2026-11-10/11). Recall at 0.5 false alarms per frame, every epoch scored on full frames:
+
+| epoch | mean of 6 main sets | WiSARD visible / thermal per person | SARD | NOMAD |
+|---|---|---|---|---|
+| v4 e4 (before) | 0.638 | 0.772 / 0.875 | 0.983 | 0.862 |
+| v6 e0 / e1 / e2 | 0.635 / 0.658 / 0.664 | 0.822 / 0.844 → 0.792 / 0.823 | 0.992 | 0.892 |
+| **v6 e3 (best)** | **0.664** | **0.802 / 0.854** | 0.992 | 0.892 |
+| v6 e4 / e5 / e6 | 0.664 / 0.657 / 0.653 | 0.782 / 0.854 → 0.782 / 0.844 | 0.992 | 0.892 → 0.877 |
+
+The low-LR / no-aug end of the schedule made it worse (SARD per frame 0.93 → 0.86 in e5–e6) although the training loss kept falling; tile-val AP (0.255 at e0, 0.205 at e5) did not track any of it. The fine-tune of v4 e4 on the same data (`deim_dfine_s_v6_ft.yml`) stayed below v4 (e0 0.616, e1 0.622).
+
+**Whole system on the test sets** (`detection.eval.system_eval`, laptop GPU, ~1 h per checkpoint when the first-look `frames.json` exist): first look, then the software re-look of every box from 0.05 up to the threshold, then on the paired WiSARD flights the thermal check of visible alerts; recall, precision, false alarms per frame, per-person recall and frame-level accuracy / precision / recall per stage:
+```powershell
+python -m detection.eval.system_eval run --config detection/configs/deim/deim_dfine_s_v6_fresh.yml --checkpoint outputs/deim_dfine_s_v6_fresh/checkpoint0003.pth --out outputs/system_eval_v6_fresh_e3
+```
+v6 e3: mean of the 6 main sets box recall 0.664 → **0.746** with the re-look (precision 0.656 → 0.484, false alarms 0.50 → 1.35 per frame); per person WiSARD visible 0.802 → 0.832, thermal 0.854 → **0.917**, NOMAD 0.892 → **0.954**, SARD 0.992; paired flights, either camera 0.782 → 0.851 (0.816 when visible alerts need thermal agreement). Frame accuracy 0.91 visible / 0.92 thermal. Most test frames contain people, so frame accuracy mostly measures recall. e4 is 0.01–0.03 lower per person.
+```powershell
+python -m detection.eval.temporal <eval dir> --labels data/splits_v3/test.json
+```
+
+**Visible + thermal together** (`detection.eval.paired`): WiSARD's Enterprise flights record both cameras at once; thermal pixels map onto visible ones by a fixed affine (≈ 1.95×, same frame index, ~11 px residual), people are linked across the cameras, and a person counts as found if either camera finds them. 4 flights, 87 people, 0.5 false alarms per frame per camera: visible 0.483, thermal 0.644, **either 0.770** (2.0 each: 0.586 / 0.690 / 0.828). Many thermal-only finds are people under canopy, invisible in the visible image.
+```powershell
+python -m detection.eval.paired <visible eval dir> <thermal eval dir>
+```
 
 **Experiment tracking (local MLflow, no server):** runs go to `mlflow.db` and `mlartifacts/` (git-ignored). Log runs with `detection.tracking.run(...)`; browse them with
 ```powershell

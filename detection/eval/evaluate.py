@@ -32,7 +32,8 @@ import numpy as np
 
 from detection.models.base import Detector
 from detection.pipeline.detect import detect_frame
-from detection.pipeline.tiler import THERMAL_WIDTH, tile_grid, tile_src_for
+from detection.pipeline.scale import person_px_from_labels
+from detection.pipeline.tiler import SMALL_PERSON_TARGET, THERMAL_WIDTH, tile_grid, tile_src_for
 
 SIZE_BINS = [(0, 10), (10, 20), (20, 40), (40, float("inf"))]
 
@@ -125,10 +126,13 @@ def evaluate(
     limit: int | None = None,
     merge_mode: str = "edge_aware",
     thermal_width: int | None = THERMAL_WIDTH,
+    small_target: float | None = None,
 ) -> dict:
     """Evaluate a detector on full frames of a COCO split (e.g. data/splits/test.json).
 
     `det_thr` is the lowest score kept, so the threshold sweep can only go down to it.
+    `small_target`: visible frames whose expected person size (from the labels, standing in for
+    the altitude the drone knows; scale.person_px_from_labels) is below it are upscaled.
 
     Returns:
         {"summary": {...metrics...}, "frames": [per-frame detections and matches]}
@@ -141,14 +145,17 @@ def evaluate(
         x, y, w, h = a["bbox"]
         gts[a["image_id"]].append([x, y, x + w, y + h])
 
-    frames, seconds, n_tiles = [], 0.0, 0
+    person_px = person_px_from_labels(data["images"], data["annotations"]) if small_target else {}
+    frames, seconds, n_tiles, n_up = [], 0.0, 0, 0
     for k, img in enumerate(images):
         bgr = cv2.imread(str(Path(image_dir) / img["file_name"]))
         if bgr is None:
             raise FileNotFoundError(Path(image_dir) / img["file_name"])
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         t0 = time.perf_counter()
-        src = tile_src or tile_src_for(rgb.shape[1], detector.input_size, img.get("modality"), thermal_width)
+        src = tile_src or tile_src_for(rgb.shape[1], detector.input_size, img.get("modality"), thermal_width,
+                                       person_px.get(img["id"]), small_target)
+        n_up += img.get("modality") != "thermal" and src < detector.input_size
         dets = detect_frame(rgb, detector, tile_src=src, overlap=overlap, det_thr=det_thr,
                             ios_thr=ios_thr, batch_size=batch_size, merge_mode=merge_mode)
         seconds += time.perf_counter() - t0
@@ -163,7 +170,8 @@ def evaluate(
         "people": int(sum(len(f["gt"]) for f in frames)),
         "settings": {"tile_src": tile_src or detector.input_size, "overlap": overlap, "ios_thr": ios_thr,
                      "merge_mode": merge_mode, "det_thr": det_thr, "iou_thr": iou_thr,
-                     "thermal_width": thermal_width},
+                     "thermal_width": thermal_width, "small_target": small_target},
+        "visible_frames_upscaled": int(n_up),
         "seconds_per_frame": seconds / max(len(frames), 1),
         "tiles_per_frame": n_tiles / max(len(frames), 1),
     }
@@ -250,6 +258,9 @@ def main() -> None:
     p.add_argument("--overlap", type=float, default=0.2)
     p.add_argument("--thermal-width", type=int, default=THERMAL_WIDTH,
                    help="thermal frames are upscaled to this width like the training tiles (0 = off)")
+    p.add_argument("--small-target", type=float, default=0,
+                   help="upscale visible frames whose labelled people are below this size in px, "
+                        f"at most 2x ({SMALL_PERSON_TARGET} = the drone rule; 0 = off)")
     p.add_argument("--ios-thr", type=float, default=0.6)
     p.add_argument("--iou-thr", type=float, default=0.3)
     p.add_argument("--merge", choices=["edge_aware", "greedy"], default="edge_aware")
@@ -263,7 +274,8 @@ def main() -> None:
     detector = DFineDetector(args.config, args.checkpoint, device=args.device)
     result = evaluate(detector, args.data, args.image_dir, tile_src=args.tile_src, overlap=args.overlap,
                       ios_thr=args.ios_thr, iou_thr=args.iou_thr, batch_size=args.batch_size, limit=args.limit,
-                      merge_mode=args.merge, thermal_width=args.thermal_width or None)
+                      merge_mode=args.merge, thermal_width=args.thermal_width or None,
+                      small_target=args.small_target or None)
     save(result, args.out)
     print_summary(result["summary"])
     print(f"\nsaved to {args.out}")

@@ -1,11 +1,12 @@
 <#
 Copy everything needed for training to a RunPod pod (or any Linux machine with SSH).
 
-What is copied (~22 GB, almost all of it tiles):
+What is copied (~29 GB, almost all of it tiles):
   - the repo code (detection/, tests/, configs, README) - also on GitHub, but the pod needs no git credentials this way
   - third_party/DEIM (not in git) + the cached HGNetV2 backbone weights
-  - outputs/deim_dfine_s_kios_32e/best_stg1.pth (starting checkpoint)
-  - data/tiles_all/ (train_all.json, val.json, images/train, images/train_ir, images/val)
+  - starting weights: COCO D-FINE-S (weights/), and if present locally kios_32e / all_gpu best_stg1,
+    v4 epoch 4 (outputs/deim_dfine_s_v4_16e/checkpoint0004.pth, from Modal: modal volume get ...)
+  - data/tiles_all/: train_all / val and train_mix_v4 / val_main_v4 lists + their tile folders
 Not copied: data/raw (full frames, only needed for evaluation, which runs locally).
 
 The files are streamed as tar archives over SSH: same transport as scp, but much faster than
@@ -32,6 +33,7 @@ param(
     [string]$User = "root",
     [string]$Dest = "/workspace/Drone_Secret_Project",
     [switch]$SkipTiles,
+    [switch]$NoOldCheckpoints,     # don't send the kios / all_gpu / v4 starting checkpoints (~475 MB)
     [int]$Streams = 6
 )
 $ErrorActionPreference = "Stop"
@@ -43,13 +45,18 @@ $ssh = "ssh -p $Port -i `"$Key`" -o StrictHostKeyChecking=accept-new $User@$PodH
 
 $code = @("detection", "tests", "scripts", "patches", "README.md", ".gitignore",
           "third_party/DEIM", "third_party/RT-DETR-main/D-FINE/weight/hgnetv2",
-          "outputs/deim_dfine_s_kios_32e/best_stg1.pth")
+          "weights/deim_dfine_hgnetv2_s_coco_120e.pth")
+# lists of the old runs (train_all / val) and of v4-v6 (train_mix_v4 / val_main_v4, cleaned
+# 2026-11-10 by detection.data.wisard_clean + drop_tiles) and every tile folder they use
+$tileDirs = @("train", "train_ir", "train_airesq", "train_heridal", "train_nomad",
+              "val", "val_airesq", "val_heridal", "val_nomad") | ForEach-Object { "data/tiles_all/images/$_" }
 $tiles = @("data/tiles_all/train_all.json", "data/tiles_all/val.json",
-           "data/tiles_all/images/train", "data/tiles_all/images/train_ir", "data/tiles_all/images/val")
+           "data/tiles_all/train_mix_v4.json", "data/tiles_all/val_main_v4.json") + $tileDirs
 
 # Starting checkpoints of later runs, copied when they exist locally (download them from the
 # previous machine first), e.g. the epoch-0 best of the first all-data run for the low-LR fine-tune.
-foreach ($ck in @("outputs/deim_dfine_s_all_gpu/best_stg1.pth")) { if (Test-Path $ck) { $code += $ck } }
+foreach ($ck in @("outputs/deim_dfine_s_kios_32e/best_stg1.pth", "outputs/deim_dfine_s_all_gpu/best_stg1.pth",
+                  "outputs/deim_dfine_s_v4_16e/checkpoint0004.pth")) { if (-not $NoOldCheckpoints -and (Test-Path $ck)) { $code += $ck } }
 
 foreach ($p in $code + $(if ($SkipTiles) { @() } else { $tiles })) {
     if (-not (Test-Path $p)) { throw "missing: $p (run the data steps in the README first)" }
@@ -102,10 +109,11 @@ function Send-Parallel([string[]]$paths, [string]$label, [int]$n) {
 
 Send-Paths $code "code, DEIM and weights"
 if (-not $SkipTiles) {
-    if ($Streams -gt 1) { Send-Parallel $tiles "tiles (~22 GB)" $Streams }
-    else { Send-Paths $tiles "tiles (~22 GB, this takes a while)" }
-    $local = (Get-ChildItem data/tiles_all/images -Recurse -File -Filter *.jpg | Measure-Object).Count
-    $remote = (cmd /c "$ssh `"find $Dest/data/tiles_all/images -type f -name '*.jpg' | wc -l`"").Trim()
+    if ($Streams -gt 1) { Send-Parallel $tiles "tiles (~29 GB)" $Streams }
+    else { Send-Paths $tiles "tiles (~29 GB, this takes a while)" }
+    $local = ($tileDirs | ForEach-Object { Get-ChildItem $_ -Recurse -File -Filter *.jpg } | Measure-Object).Count
+    $dirs = ($tileDirs | ForEach-Object { "$Dest/$_" }) -join " "
+    $remote = (cmd /c "$ssh `"find $dirs -type f -name '*.jpg' | wc -l`"").Trim()
     Write-Host "tiles: $local local, $remote on the pod"
     if ("$local" -ne "$remote") { throw "tile counts differ: run the script again" }
 }

@@ -1,0 +1,2 @@
+# Satellite crop watch (agri/satellite). On top of numpy, scipy, opencv-python, pyproj, matplotlib, requests:
+rasterio>=1.4

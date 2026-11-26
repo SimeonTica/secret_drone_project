@@ -1,0 +1,51 @@
+# Small-people fine-tune (2026-11-09): from the best v4 epoch (checkpoint0004.pth), with visible
+# frames whose people are small upscaled, exactly like inference does it.
+#
+# Why: v4 finds 2-17 % of visible people that are 10-20 px (WiSARD 11 %, NOMAD 3 %, SARD 44 %).
+# They sit almost all in frames where everyone is small (high altitude). Rule
+# (tiler.SMALL_PERSON_TARGET): visible frames whose expected person size is below 28 px are
+# upscaled to 28 px, at most 2x. On the drone the size comes from the altitude, here from the
+# labels (scale.person_px_from_labels). Inference-only on v4 e4: SARD 10-20 px 44 -> 56 %,
+# WiSARD 11 -> 17 %, but NOMAD and KIOS got worse (unfamiliar upscaled look) -> train on it.
+#
+# Data (data/tiles_all/train_mix_v5.json): train_mix_v4 with the tiles of those frames
+# replaced by their upscaled tiles (train_small.json, `detection.data.tile --small-target 28
+# --only-small`). Val: val_main_v4 with the same swap (val_main_v5.json).
+# Scoring: full frames with `--small-target 28` (scripts/modal_train.py::score --extra).
+#
+# Schedule (6 epochs): augmentation epochs 0-3, LR flat to epoch 3 then cosine down
+# (v4 plateaued at flat LR from its epoch 4), epochs 4-5 without augmentation.
+#
+# Result (stopped after epoch 0 for credits): main mean 0.584 vs 0.606 for v4 e4; 10-20 px recall
+# WiSARD 13 %, NOMAD 5 %, SARD 51 % (v4 e4 + the rule without training: 17 / 3 / 56 %), KIOS 20-40 px
+# 27 -> 41 %. Not clearly better: the missed visible 10-20 px people are mostly not recognisable in
+# the pixels at all (crops), so the fix is altitude / lens / thermal, not this scale rule alone.
+#
+# Modal:  modal run --detach scripts/modal_train.py::train --cfg detection/configs/deim/deim_dfine_s_v5_small.yml \
+#             --init outputs/deim_dfine_s_v4_16e/checkpoint0004.pth
+
+__include__: [
+  './deim_dfine_s_v4_16e.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_v5_small
+
+train_dataloader:
+  dataset:
+    ann_file: data/tiles_all/train_mix_v5.json
+    transforms:
+      policy:
+        epoch: [0, 4, 4]              # augmentation epochs 0-3
+        ops: ['NaturalColorJitter', 'SmallSafeZoomOut', 'RandomIoUCrop']
+  collate_fn:
+    mixup_epochs: [0, 4]
+    stop_epoch: 4
+
+val_dataloader:
+  dataset:
+    ann_file: data/tiles_all/val_main_v5.json
+
+epoches: 6
+flat_epoch: 3
+no_aug_epoch: 2
+checkpoint_freq: 1

@@ -1,0 +1,80 @@
+# Solar PV thermal fault detector (2026-11-16): DEIM-D-FINE-S from the public COCO weights.
+#
+# Data: data/pv_coco = data/pv/coco from scripts/pv/export_coco.py (cleaned by scripts/pv/build_clean.py)
+#   train train_all.json = vn_train (Vietnam UAVPV, 4 plants) + india_train (India Plot_17, hotspot labels only)
+#   val   vn_val.json    Vietnam val strips (same plants, frames overlapping train dropped)
+#   test  vn_test.json (same plants, other flights), india_test.json (Plot_16 + 18: unseen plants, hotspot class
+#         only), brazil_unlabelled.json (false-alarm review)
+# Classes: 1 hotspot, 2 bypass, 3 module (id 0 unused, as in the person detector -> num_classes 4).
+# Input: 3 fixed-scale channels of dT = temperature - panel temperature (see export_coco.py). The channels
+# ARE temperatures, so no colour augmentation of any kind (no PhotometricDistort / ColorJitter / MixUp).
+# Ignore regions are iscrowd=1 boxes (dropped by the loader, ignored by COCO scoring); in train they are
+# also painted over with the local panel temperature.
+#
+# Augmentation: flips both ways (nadir view, any heading), RandomIoUCrop (zooms in only). No Mosaic and no
+# zoom-out: India hot spots are only 6-10 px.
+#
+# Budget: 1,639 images / batch 16 = 103 steps per epoch, ~1 min per epoch with val on an L40S;
+# 48 epochs ~ 50 min. Stop rule: 2 checkpoints (8 epochs) without a better val AP50 / hotspot recall.
+#
+# Modal:
+#   modal run scripts/modal_train.py::upload_pack --src data/pv/coco --name pv_coco
+#   modal run scripts/modal_train.py::upload_weights --path weights/deim_dfine_hgnetv2_s_coco_120e.pth
+#   modal run --detach scripts/modal_train.py::train --cfg detection/configs/deim/deim_dfine_s_pv.yml \
+#       --init weights/deim_dfine_hgnetv2_s_coco_120e.pth --pack pv_coco
+
+__include__: [
+  '../../../third_party/DEIM/configs/deim_dfine/deim_hgnetv2_s_coco.yml',
+]
+
+output_dir: ./outputs/deim_dfine_s_pv
+
+num_classes: 4
+remap_mscoco_category: False
+
+HGNetv2:
+  local_model_dir: third_party/RT-DETR-main/D-FINE/weight/hgnetv2/
+
+train_dataloader:
+  total_batch_size: 16
+  num_workers: 4
+  dataset:
+    img_folder: data/pv_coco
+    ann_file: data/pv_coco/train_all.json
+    transforms:
+      ops:                            # replaces the whole list
+        - {type: RandomIoUCrop, p: 0.5}
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: RandomHorizontalFlip}
+        - {type: RandomVerticalFlip}
+        - {type: Resize, size: [640, 640], }
+        - {type: SanitizeBoundingBoxes, min_size: 1}
+        - {type: ConvertPILImage, dtype: 'float32', scale: True}
+        - {type: ConvertBoxes, fmt: 'cxcywh', normalize: True}
+      policy:
+        epoch: [2, 30, 40]            # no aug epochs 0-1 | IoUCrop 2-39 | clean finish 40-47
+        ops: ['Mosaic', 'RandomIoUCrop']
+      mosaic_prob: 0.0
+  collate_fn:
+    mixup_prob: 0.0
+    mixup_epochs: [2, 30]
+    base_size_repeat: null            # no multi-scale: every batch at 640
+    stop_epoch: 40
+
+val_dataloader:
+  total_batch_size: 32
+  num_workers: 4
+  dataset:
+    img_folder: data/pv_coco
+    ann_file: data/pv_coco/vn_val.json
+
+epoches: 48
+flat_epoch: 26
+no_aug_epoch: 8
+checkpoint_freq: 4
+warmup_iter: 300                      # DEIM's 2,000 would be ~19 of our small epochs
+ema:
+  type: ModelEMA
+  decay: 0.9999
+  warmups: 500
+  start: 0

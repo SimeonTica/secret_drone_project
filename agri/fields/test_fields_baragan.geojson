@@ -1,0 +1,293 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-01",
+    "name": "Test field BR-01 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "wheat (winter, 2024 guess)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.627329,
+       44.58354
+      ],
+      [
+       27.638036,
+       44.58348
+      ],
+      [
+       27.637773,
+       44.559445
+      ],
+      [
+       27.627071,
+       44.559504
+      ],
+      [
+       27.627329,
+       44.58354
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-02",
+    "name": "Test field BR-02 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "east half of the old BR-02 rectangle"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.68281,
+       44.534337
+      ],
+      [
+       27.68935,
+       44.533938
+      ],
+      [
+       27.689291,
+       44.528897
+      ],
+      [
+       27.682751,
+       44.529296
+      ],
+      [
+       27.68281,
+       44.534337
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-03",
+    "name": "Test field BR-03 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "north part (summer crop in 2024)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.677181,
+       44.526538
+      ],
+      [
+       27.68862,
+       44.52539
+      ],
+      [
+       27.688588,
+       44.522689
+      ],
+      [
+       27.677151,
+       44.523928
+      ],
+      [
+       27.677181,
+       44.526538
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-04",
+    "name": "Test field BR-04 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "summer crop (2024 guess)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.644075,
+       44.537173
+      ],
+      [
+       27.659934,
+       44.537082
+      ],
+      [
+       27.659883,
+       44.532581
+      ],
+      [
+       27.644026,
+       44.532672
+      ],
+      [
+       27.644075,
+       44.537173
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-05",
+    "name": "Test field BR-05 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "summer crop (2024 guess)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.659666,
+       44.52448
+      ],
+      [
+       27.671746,
+       44.52441
+      ],
+      [
+       27.671682,
+       44.518919
+      ],
+      [
+       27.659604,
+       44.518989
+      ],
+      [
+       27.659666,
+       44.52448
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-06",
+    "name": "Test field BR-06 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "NW parcel of the old BR-06 rectangle (summer crop in 2024)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.608168,
+       44.509732
+      ],
+      [
+       27.612572,
+       44.509708
+      ],
+      [
+       27.612526,
+       44.505387
+      ],
+      [
+       27.608124,
+       44.505411
+      ],
+      [
+       27.608168,
+       44.509732
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-07",
+    "name": "Test field BR-07 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "south part (winter wheat in 2024)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.67714,
+       44.522938
+      ],
+      [
+       27.688575,
+       44.521609
+      ],
+      [
+       27.688548,
+       44.519268
+      ],
+      [
+       27.677098,
+       44.519337
+      ],
+      [
+       27.67714,
+       44.522938
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "BR-08",
+    "name": "Test field BR-08 (Ialomita, hand-drawn)",
+    "crop": "unknown",
+    "note": "west half of the old BR-02 rectangle"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       27.677402,
+       44.53473
+      ],
+      [
+       27.681804,
+       44.534433
+      ],
+      [
+       27.681497,
+       44.529664
+      ],
+      [
+       27.677348,
+       44.530048
+      ],
+      [
+       27.677402,
+       44.53473
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+# Registers torchvision's RandomVerticalFlip with DEIM (PV thermal training). Apply after deim_small_safe_zoomout.patch.
+--- a/engine/data/transforms/_transforms.py
++++ b/engine/data/transforms/_transforms.py
+@@ -155,3 +155,6 @@
+ from detection.augment import SmallSafeZoomOut as _SmallSafeZoomOut, NaturalColorJitter as _NaturalColorJitter
+ SmallSafeZoomOut = register(name='SmallSafeZoomOut')(_SmallSafeZoomOut)
+ NaturalColorJitter = register(name='NaturalColorJitter')(_NaturalColorJitter)
++
++# Vertical flip for nadir drone frames (patches/deim_vertical_flip.patch): heading is arbitrary.
++RandomVerticalFlip = register()(T.RandomVerticalFlip)

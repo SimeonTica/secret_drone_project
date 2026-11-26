@@ -18,6 +18,7 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 | **Recall first** | Missing a person is worse than a false alarm. Target: ≥90% of people found in test areas. |
 | **Few false alarms** | Few enough that one operator can review them: target ≤ a few per km² searched. |
 | **Speed** | Fast enough to cover the search area at mission speed with no gaps (frames per second derived from altitude, speed and camera footprint). |
+| **Aligned cameras (visible checked by thermal)** | Every visible detection must be checkable in thermal: the thermal camera sees the same ground as the visible one at the same moment (same gimbal, boresighted, synchronised frames, calibrated pixel map), and the **thermal footprint covers the whole visible footprint**: either matching fields of view, or the visible image is cropped to the thermal footprint for detection, or strips are spaced by the thermal swath. A visible candidate only alerts or triggers a descent with thermal agreement. Not the other way round: thermal detections never need the visible camera (canopy, night, tiny people), it only ranks them. Added 2026-11-10 from the cross-camera check below. |
 | **Geolocation** | Detection → ground coordinates, error ≤ ~10–20 m (good enough to send a team or a drop). |
 | **Evidence** | Every alert comes with image crop(s), confidence, time and position, so the rescuer can judge it. |
 | **Privacy** | Detects "a person", never identifies who. Only alerts are kept; other footage can be discarded (`Red_Lines.md`). |
@@ -34,11 +35,89 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 | D4 | Small-object improvements | Techniques for tiny people (e.g. higher resolution, tiling, training tweaks); compare with D3 | 1–2 weeks |
 | D5 | Thermal | Detector on thermal images; then combined visual + thermal; compare all three | 1–2 weeks |
 | D6 | Geolocation | Pixel → ground coordinates from drone position, attitude, camera model and terrain elevation; error measured on data with ground truth | 1 week |
-| D7 | Search simulation | Replay flights or synthetic search grids: % of people found per km² vs false alarms; alert review UI mock-up | 1 week |
+| D7 | Search simulation | Replay flights or synthetic search grids: % of people found per km² vs false alarms; **time per km² and searcher-hours saved vs a ground team, 1 vs several drones per operator** (the selling point, `docs/market/Rescue_Humanitarian_Market.md` finding 5); alert review UI mock-up | 1 week |
 | D8 | Edge | Optimised model on the Jetson (or laptop estimate); speed and power at full resolution | 1 week |
+| D7b | Re-look of uncertain candidates | Queue of weak tracks, ranked; software re-look first, then descend/zoom; replayed on NOMAD altitude series, then simulated in D7 search grids (see "Re-look of uncertain candidates" below) | 1–2 weeks |
 | D9 | Field test | Real flight with a volunteer "missing person" (with Salvamont if possible); compare with a human watching the video | when hardware exists |
 
 **First demo: end of D4** (~4–5 weeks): "on real drone footage of mountain/forest terrain, finds X% of people with Y false alarms per km²". Good enough to show Salvamont and use in grant applications.
+
+## To do (added 2026-11-10)
+
+Software tricks (re-look of the same pixels, thermal check of visible) add only ~2–7 points of per-person recall; ~16 of 87 people on the paired WiSARD flights are still missed. Closing the gap needs real new pixels:
+
+- [ ] **Physical re-look (D7b).** The drone visits queued candidates and descends or zooms until the expected person size is ≥ 30 px, then re-scores.
+  - [ ] Queue logic: candidate floor 0.05; ranked by software re-look score, thermal ↔ visible agreement, frames seen and area priority; nearby candidates grouped into one visit; time budget per strip; dismissed spots remembered by ground position (needs D6 geolocation).
+  - [ ] Replay on NOMAD's altitude series (same actors at 10–90 m): recall gained vs number of descents.
+  - [ ] Simulate in the D7 search grids: candidates per km², flight time and battery per re-look, recall gained per minute of re-look.
+  - [ ] Hardware: optical zoom on the gimbal (re-look without descending), aligned visible + thermal cameras (requirement above).
+  - [ ] Field test with a volunteer (D9): first look vs re-look.
+- [ ] **Own training data.** Flights with our own camera pair, altitudes and terrain (Romanian mountain / forest, snow, night).
+  - [ ] Flight plan: volunteers standing, sitting, lying, under sparse trees, in shade, in snow, pairs close together; several altitudes per spot (like NOMAD), both cameras synchronised.
+  - [ ] Labelling: every person in every kept frame (unlabelled people taught the model background, see the WiSARD clean-up), both cameras; keep the hard negatives (tarps, backpacks, stumps, warm rocks).
+  - [ ] Split by location; keep a test set the model never trains on.
+  - [ ] Short fine-tune of the best checkpoint on it, then the same full-frame and per-person evaluation.
+  - [ ] Also feeds the candidate verifier (person / not on candidate crops) and the D8 Jetson timing.
+
+## Re-look of uncertain candidates (added 2026-11-10)
+
+How it could work:
+1. Search the grid at normal altitude.
+2. Put weak or uncertain tracks (score about 0.1–0.5) into a queue, ranked by score, frames seen and thermal agreement.
+3. After each search strip, or when the queue holds enough candidates, visit them: descend or zoom in until the expected person size is ≥ 30 px, then re-score.
+4. Above the threshold: alert the operator. Still low: dismiss the candidate and remember it (no second visit).
+
+Evidence from the miss review (v4 epoch 4, `detection.eval.misses`, 2026-11-10; 46 missed people on WiSARD visible / thermal, SARD, NOMAD at 0.5 false alarms per frame, in view ≥ 3 frames):
+- 35 of the 46 had a box in the right place, only below the threshold: the model saw them, it wasn't sure.
+- NOMAD flies the same actors at 10–90 m: every one of the 9 people missed at 50–90 m (18–36 px) was found by the same model at a lower altitude.
+- The catch is the queue size. Untreated, every weak false box is a candidate: at score ≥ 0.1, about 0.85 (visible) to 1.95 (thermal) false objects per processed frame, far too many to fly to. So the ranking has to cut most of them before the drone moves:
+  - **software re-look first** (free): re-run the candidate's crop upscaled to ~30 px, and check the other camera (thermal blob ↔ visible shape);
+  - track evidence: seen in several frames, stable position;
+  - only what is still uncertain costs flight time (descent / zoom), with a time budget per strip.
+- It will not help people hidden under canopy (seen in WiSARD VIS_0405 and NOMAD Actor005: missed at every altitude); those need thermal or a lower search altitude over forest.
+
+**Software re-look measured (2026-11-10, `detection.eval.relook`, Modal ~10 min L40S).** Every box from score 0.05 up to the alert threshold was cut out of the same frame, scaled so the box is 48 px, and re-scored; it alerts if the re-look score is ≥ 0.4. Per-person recall (in view ≥ 3 frames), v4 epoch 4:
+
+| Test set | First look, 0.5 FA/frame | First look, 2 FA/frame | With software re-look | Re-look crops per frame |
+|---|---|---|---|---|
+| WiSARD visible | 0.772 | 0.851 | **0.851 at 0.65 FA** (0.861 at 0.83 with ≥ 0.3) | 6 |
+| WiSARD thermal | 0.875 | 0.917 | **0.917 at 1.1 FA** | 25 |
+| SARD | 0.983 | 0.983 | **0.992 at 0.59 FA** | 3 |
+| NOMAD | 0.862 | 0.908 | **0.923 at 1.2 FA** | 59 |
+
+- Same recall as the first look at about half to a third of the false alarms, or +1 to +8 points at the same load. Useful, but no jump to ~100 %: the pixels are the same. The physical re-look (descend / zoom, real detail) is still the step that should close most of the rest.
+- A 0.1 floor instead of 0.05 cuts the crops by 2-3x but loses most of the visible gain (the missed visible people scored 0.05-0.1).
+- The re-look threshold was chosen on the test sets themselves and the sets are small (1 person = 1 point on WiSARD), so the gains are optimistic by a point or two.
+- Compute: 3-59 extra 640 crops per frame on top of 8-66 tiles; affordable on the Jetson only with the 0.05 floor for visible and a cap per frame (D8).
+
+**Cross-camera check measured (2026-11-10, `detection.eval.cross_camera`, 4 paired WiSARD flights, v4 epoch 4).** Each candidate's spot is mapped into the other camera's frame of the same moment and scored there (spot scaled to 48 px); it passes if the other camera scores it ≥ 0.2. Box counts (one object appears in many frames, so these are not independent):
+
+| Candidates | Real-person boxes kept | False boxes kept | Notes |
+|---|---|---|---|
+| Visible alerts, checked in thermal | 97 % | 29 % | Thermal removes ~70 % of visible false alerts |
+| Visible descent queue, checked in thermal | 85 % (7 of 8 first-look-missed people stay) | 50 % | 39 of 71 false queue boxes were outside the thermal view (only 1 real one) |
+| Thermal alerts, checked in visible | 79 % | 20 % | Visible can't confirm people under canopy or tiny ones |
+| Thermal descent queue, checked in visible | 39 % (1 of 2 missed people stays) | 9 % | Loses most real people: not a filter |
+
+- **Asymmetric rule:** a visible candidate needs thermal agreement; a thermal candidate is never dropped for lack of visible agreement, but agreement moves it to the front of the queue. Thermal-queue precision is 22 %; with visible agreement 52 %, without 14 %.
+- **Visible candidates outside the thermal view are mostly false** (frame edges): hence the **aligned cameras** requirement above. On WiSARD's DJI Enterprise the thermal camera covers only the middle ~2/3 of the visible frame (map scale ~1.95), which is why those visible candidates could not be checked.
+- **Whole chain, per person, either camera** (4 paired flights, 87 people, in view ≥ 3 frames; these flights are harder than the full test sets): first look only 0.770 (false alarms per frame: visible 0.25, thermal 0.59) → + software re-look 0.839 (0.40 / 1.36) → + visible needs thermal agreement **0.816 (0.22 / 1.36)**; without the thermal re-look, so thermal false alarms stay at the first-look level, **0.793 (0.22 / 0.59)**. The thermal check is a false-alarm filter, not a recall booster: it halves the visible false alarms for ~2 points of recall. Lowering the visible threshold under the thermal check adds no people (those are already found by thermal).
+- The thermal queue is the big load (380 false vs 105 real boxes here); the cross-camera check only ranks it, so a verifier model trained on candidate crops is the next filter to try.
+
+**Whole system with v6 fresh epoch 3 (2026-11-11, `detection.eval.system_eval`, laptop).** Same fixed thresholds (re-look ≥ 0.4 at 48 px, floor 0.05, thermal agreement ≥ 0.2), all 8 test sets:
+
+| Stage | Box recall, mean of 6 | Precision | False alarms / frame | Per person: visible / thermal / NOMAD / SARD | Paired flights, either camera |
+|---|---|---|---|---|---|
+| First look | 0.664 | 0.656 | 0.50 | 0.802 / 0.854 / 0.892 / 0.992 | 0.782 |
+| + software re-look | **0.746** | 0.484 | 1.35 | 0.832 / **0.917** / **0.954** / 0.992 | **0.851** |
+| + visible needs thermal agreement | 0.744 | 0.488 | 1.33 | 0.802 / 0.917 / 0.954 / 0.992 | 0.816 |
+
+- Largest gains on the small-person sets: per frame NOMAD 0.39 → 0.56, AIResQ bench 0.44 → 0.62, KIOS crowds 0.10 → 0.50. They cost the most false alarms (1.4–2.2 per frame; KIOS 4.05, inflated by unlabelled crowd members).
+- The thermal check cuts visible false alarms 0.61 → 0.53 per frame on WiSARD but drops ~3 points of paired per-person recall (people outside the thermal view or faint in it). **Use thermal agreement to rank the queue, not to drop candidates**, until the cameras are aligned.
+- Frame level (a frame with people is flagged): accuracy 0.91 visible / 0.92 thermal; NOMAD 0.59 → 0.85, AIResQ bench 0.68 → 0.78. Most test frames contain people, so this mostly measures recall.
+- These are same-pixel numbers: a lower bound for the physical re-look.
+
+To measure: candidates per km², flight time per re-look, recall gained per minute of re-look; replay on NOMAD (altitude series) and in the D7 search simulation.
 
 ## Status (updated 2026-11-05)
 
@@ -74,6 +153,17 @@ Spot people from a drone, in mountain/forest terrain, by day and by night, and r
 6. Open: SARD test dropped with HERIDAL (0.846 → 0.781, one hillside scene); watch it in the long run.
 
 **KIOS data quirks found (handled in `ConvertKios`):** the VOC `<filename>` tags (and the dataset's own COCO files) repeat one file name for every image → names come from the XML file names; the `ppl*` groups (397 images) are really 2530×1424 or 3840×2160 although their XML says 1920×1080 → boxes scaled to the real size (checked visually). KIOS's own train/valid/test split mixes every video into every split → re-split by group (12 groups: 9 train, 1 val, 2 test).
+
+### Status update 2026-11-11
+| # | State | Done | Open |
+|---|---|---|---|
+| D3/D4 | 🟢 v6 | Cleaned lists (unlabelled WiSARD frames and 1,652 tiles with unlabelled people dropped); `deim_dfine_s_v6_fresh` from COCO, 7 epochs on a rented RTX 4090. **Best: epoch 3**, full frames at 0.5 FA: mean of 6 sets 0.664 (v4 e4: 0.638), per person visible 0.802 / thermal 0.854 / SARD 0.992 / NOMAD 0.892 (v4: 0.772 / 0.875 / 0.983 / 0.862) | Thermal per person still 2 people below v4; own data |
+| D7b | 🟡 measured offline | Whole-system evaluation (first look + software re-look + thermal check) on all test sets, see "Re-look of uncertain candidates" | Physical re-look replay (NOMAD), D7 simulation |
+
+**Findings (2026-11-11):**
+1. **Fresh from COCO beat the fine-tune** of v4 e4 on the same cleaned data (0.664 vs 0.622 mean): the earlier checkpoints had learned unlabelled people as background.
+2. **The end of the schedule hurt:** e2–e4 tie at 0.664; the low-LR e5 and the no-aug e6 fall to 0.657 / 0.653 (SARD 0.93 → 0.86) while the training loss keeps falling. Next runs: ~4 epochs, or keep augmentation to the end, and score every epoch on full frames (tile-val AP does not pick the best epoch).
+3. **Software re-look on v6 e3:** per person thermal 0.917, NOMAD 0.954, visible 0.832, at ~1.35 false alarms per frame.
 
 **Training cost on the laptop (RTX 3050 Laptop, 4 GB):** ~0.84 s per batch of 4 tiles → ~1 h per epoch on KIOS (16,902 tiles), ~3 min evaluation. With WiSARD + SARD the dataset grows 5–10× → plan a rented GPU for full runs.
 
