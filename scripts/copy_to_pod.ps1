@@ -18,6 +18,7 @@ Usage (from the repo root, in PowerShell):
   .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445
   .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445 -Key $HOME\.ssh\id_rsa -SkipTiles   # code + weights only
   .\scripts\copy_to_pod.ps1 -PodHost <vultr ip> -Port 22 -Dest /root/Drone_Secret_Project           # Vultr (no /workspace)
+  .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445 -Weeds   # weed segmenter: agri code + data/agri/weed_set (2.5 GB)
 
 Then on the pod:
   cd /workspace/Drone_Secret_Project
@@ -34,7 +35,8 @@ param(
     [string]$Dest = "/workspace/Drone_Secret_Project",
     [switch]$SkipTiles,
     [switch]$NoOldCheckpoints,     # don't send the kios / all_gpu / v4 starting checkpoints (~475 MB)
-    [int]$Streams = 6
+    [int]$Streams = 6,
+    [switch]$Weeds                 # weed segmenter instead of the detector: agri code + data/agri/weed_set, no DEIM
 )
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -52,6 +54,13 @@ $tileDirs = @("train", "train_ir", "train_airesq", "train_heridal", "train_nomad
               "val", "val_airesq", "val_heridal", "val_nomad") | ForEach-Object { "data/tiles_all/images/$_" }
 $tiles = @("data/tiles_all/train_all.json", "data/tiles_all/val.json",
            "data/tiles_all/train_mix_v4.json", "data/tiles_all/val_main_v4.json") + $tileDirs
+if ($Weeds) {
+    $code = @("agri", "scripts", "README.md", ".gitignore")
+    $tileDirs = @("data/agri/weed_set")   # index.csv + one .npz per sample
+    $tiles = $tileDirs
+    $NoOldCheckpoints = $true
+}
+$ext = if ($Weeds) { "npz" } else { "jpg" }
 
 # Starting checkpoints of later runs, copied when they exist locally (download them from the
 # previous machine first), e.g. the epoch-0 best of the first all-data run for the low-LR fine-tune.
@@ -111,9 +120,9 @@ Send-Paths $code "code, DEIM and weights"
 if (-not $SkipTiles) {
     if ($Streams -gt 1) { Send-Parallel $tiles "tiles (~29 GB)" $Streams }
     else { Send-Paths $tiles "tiles (~29 GB, this takes a while)" }
-    $local = ($tileDirs | ForEach-Object { Get-ChildItem $_ -Recurse -File -Filter *.jpg } | Measure-Object).Count
+    $local = ($tileDirs | ForEach-Object { Get-ChildItem $_ -Recurse -File -Filter "*.$ext" } | Measure-Object).Count
     $dirs = ($tileDirs | ForEach-Object { "$Dest/$_" }) -join " "
-    $remote = (cmd /c "$ssh `"find $dirs -type f -name '*.jpg' | wc -l`"").Trim()
+    $remote = (cmd /c "$ssh `"find $dirs -type f -name '*.$ext' | wc -l`"").Trim()
     Write-Host "tiles: $local local, $remote on the pod"
     if ("$local" -ne "$remote") { throw "tile counts differ: run the script again" }
 }

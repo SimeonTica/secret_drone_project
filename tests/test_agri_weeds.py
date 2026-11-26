@@ -69,3 +69,51 @@ def test_green_separates_plants_from_soil():
     bgr[5:10, 5:10] = (40, 160, 60)  # plant
     m = W.green(bgr)
     assert m[5:10, 5:10].all() and m.sum() == 25
+
+
+def _train_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("train_weeds", "scripts/agri/train_weeds.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_train_weeds_pipeline_runs_end_to_end(tmp_path):
+    """Tiny fake set, CPU, 2 epochs of 2 steps: crops, loss, val, checkpoints, test scoring all run."""
+    import argparse
+    import csv
+    import json
+    T = _train_module()
+    rng = np.random.default_rng(0)
+    rows = []
+    for i, (src, split) in enumerate([(s, sp) for s in T.PLANT_SOURCES for sp in ("train", "val", "test")]):
+        h, w = (150, 300) if i % 2 else (320, 200)
+        bands = np.full((5, h, w), np.nan, np.float16)
+        bands[:3] = rng.uniform(0, 1, (3, h, w))
+        label = (rng.uniform(size=(h, w)) < 0.05).astype(np.uint8)
+        label[:5] = W.IGNORE
+        np.savez_compressed(tmp_path / f"{i}.npz", bands=bands, label=label)
+        rows.append(dict(source=src, split=split, gsd_m=0.01, path=f"{i}.npz"))
+    with open(tmp_path / "index.csv", "w", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=list(rows[0]))
+        wr.writeheader()
+        wr.writerows(rows)
+    x, y = T.Crops(str(tmp_path), [rows[0]], size=64)[0]
+    assert x.shape == (3, 64, 64) and y.shape == (64, 64) and set(np.unique(y.numpy())) <= {0, 1, 255}
+    a = argparse.Namespace(data=str(tmp_path), out=str(tmp_path / "out"), epochs=2, steps_per_epoch=2, batch=2,
+                           size=64, lr=1e-3, weed_weight=3.0, weed_crops=0.5, workers=0, limit=0, no_pretrained=True)
+    T.main(a)
+    res = json.load(open(tmp_path / "out" / "results.json"))
+    assert len(list((tmp_path / "out").glob("epoch_*.pth"))) == 2
+    assert "model/usu_corn/1.6cm" in res["test"] and "all_vegetation/ewis1/3.0cm" in res["baseline"] and len(res["test_per_epoch"]) == 2
+
+
+def test_weed_crops_contain_the_weed(tmp_path):
+    T = _train_module()
+    bands = np.zeros((5, 1000, 1000), np.float16)
+    label = np.zeros((1000, 1000), np.uint8)
+    label[900:903, 100:103] = 1  # one small weed far from the centre
+    np.savez_compressed(tmp_path / "a.npz", bands=bands, label=label)
+    ds = T.Crops(str(tmp_path), [dict(path="a.npz", gsd_m=0.01)], size=128, gsd_range=(0.01, 0.01), weed_crops=1.0)
+    assert all((ds[0][1] == 1).any() for _ in range(20))

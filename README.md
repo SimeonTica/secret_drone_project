@@ -217,6 +217,17 @@ tail -f outputs/deim_dfine_s_all_gpu/train.log
 - RTX 5090, batch 32: ~0.37 s/step, ~23 min per epoch with val, ~19 h for 48 epochs.
 - Pitfalls the script handles: PEP 668 blocks pip on RunPod images (`PIP_BREAK_SYSTEM_PACKAGES=1`); `mlflow` cannot replace Debian's `blinker` (`--ignore-installed blinker`, our requirements are optional for training); the 1024 open-file limit breaks the DataLoader (`received 0 items of ancdata`, so `ulimit -n 65536`).
 
+### Weed segmenter on RunPod
+```powershell
+# on the PC: agri code + data/agri/weed_set (2.5 GB) in parallel SSH streams (run again to resume)
+powershell -ExecutionPolicy Bypass -File .\scripts\copy_to_pod.ps1 -PodHost <ip> -Port <port> -Weeds
+```
+```bash
+# on the pod: trains (scripts/agri/train_weeds.py), waits up to 60 min for /workspace/SYNCED_WEEDS, stops the pod
+tmux new -s weeds 'bash /workspace/Drone_Secret_Project/scripts/agri/pod_weeds.sh'
+```
+Copy `outputs/weeds_unet` (every epoch + `results.json`) to the PC, then `touch /workspace/SYNCED_WEEDS` on the pod.
+
 ### Training on Modal (serverless GPU)
 `scripts/modal_train.py` (details in its docstring). Tiles live in the Modal Volume `drone-train` as `tiles_all.tar` plus small packs in `tiles_extra/`, unpacked on top in name order, so new data never means re-uploading 22 GB.
 ```powershell
