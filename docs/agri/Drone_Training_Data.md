@@ -124,6 +124,31 @@ Everything goes to `data/agri/drone_public/<name>/`. Free space went from 18 GB 
 | Kazakhstan cereals, Bonn multi-crop, Idaho potato | no direct download (ResearchGate / login / page gone) |
 | Wheat mosaic virus (HF), Parma vineyard | not aerial (ground DSLR, handheld) |
 
+## Weed set and disease search (2026-11-26)
+**Weed training set** (`scripts/agri/build_weed_set.py` -> `data/agri/weed_set/`, `index.csv`, `rejected.csv`; code in `agri/drone/weeds.py`): 1,553 checked samples, bands R, G, B, RE, NIR (missing = NaN), each band scaled by its own 99th percentile, GSD >= 1 cm.
+
+| Source | Train / val / test | Split rule | Labels |
+|---|---|---|---|
+| WeedsGalore (maize, P4M, 2.5 mm -> 1 cm; replaces the derived "crop–weed patches", which had augmented copies in train) | 104 / 26 / 26 | authors' split | weed **plants** |
+| CamelinaWeed (Greece, RGB, labelled 2–10 m flights only, 3.2 GB of 79 GB) | 988 / 34 / 98 | by site: Chalkidiki = test | weed **plants**; some thin grass blades unlabelled |
+| UPM barley / rapeseed (5.5 cm) | 167 / 15 / 95 | barley field 2 = test, rapeseed in id blocks | weed **zones** (large polygons) |
+| USU-Corn-WeedDB (forage maize, Utah, drone 10 m, ~0.4 cm est., CC BY 4.0) | 688 / 60 / 52 | by photo, weedy and weed-free photos block-split separately (their own split leaked tiles of one photo) | boxes -> weed = box AND green (ExG) |
+| EWIS1 (maize + sorghum, Germany, Mavic 2 Pro 5 m, CC BY 4.0) | 74 / 2 / 12 | by field: Loew maize = test, Aholfing = val | weed **plants** (orange = weed, checked against named boxes) |
+
+- 23 UPM patches rejected (> 50 % no data); `cebada_v2` has masks but no images.
+- Total 2,441 samples: train 2,021 / val 137 / test 283 (2026-11-26).
+- Dropped after checks: CoFly-WeedDB (cotton; its polygons spill into the crop rows, so polygon AND green marks cotton as weed), the separate sorghum early-weed set (same 2021 field as EWIS1, duplicate risk).
+- Not usable: PhenoBench (files say CC BY-NC-SA), MegaWeeds (mixed Roboflow sources), CottonWeedDet / 2SeasonWeedDet (NC), ACRE / PANDA / WeedMaize / ResistantWeeds (ground photos), BAWSeg barley multispectral (not released yet: watch it).
+- **Label meaning differs:** plant-level (WeedsGalore, CamelinaWeed) vs zone-level (UPM). Train the plant model on the first two; turn its output into zones and test those on UPM.
+- **Row rule on WeedsGalore** (`scripts/agri/eval_weed_rule.py`): weed IoU 0.34 at 1.6 cm vs 0.52 for "all vegetation is weed", so maize goes to the model. The 1.5 m tiles hold only ~2 rows; retest the rule on full-field maps.
+- **SPADE barley** labels only plant vs soil (no weeds): test set for the soil mask, not for weeds.
+
+**Disease search, round 4** (Zenodo 34 queries + web): still no public labelled Mavic 3M disease set.
+- Taken: `potato_stress_idaho` (Zenodo 23195679, CC BY 4.0, Sequoia G/R/RE/NIR on a drone at 3 m, 360 patches healthy / drought-stressed boxes, independent test split).
+- Label file only: `maize_nlb_drone_us` (maize northern leaf blight, 7,669 drone RGB images at ~6 m, 42,117 expert lesions, CC0 per the data note; images are one 55 GB archive at osf.io/p67rz). Useful only for low-altitude diagnosis flights.
+- Not taken: OPTIMA (ground smart cameras), potato late-blight sets (handheld / plot scores only), wheat rust hyperspectral (lab), yellow rust / Fusarium / Ethiopia rust (papers, no data), MuST-C and WeedMap (no disease labels).
+- Gaps: sunflower, rapeseed, wheat Septoria / Fusarium. Next route: ask the ~22 "on request" authors in Caroppo et al. for a commercial licence.
+
 ## Excluded
 - **TTADDA-UAV** (potato, Japan/NL): CC BY-NC-SA 4.0.
 - **Other non-commercial sets:** spring wheat N trial, Brazil ([mendeley jzh4x3svv5](https://data.mendeley.com/datasets/jzh4x3svv5/2), CC BY-NC 3.0); black-grass weeds in wheat and barley (zenodo 15212209, CC BY-NC-ND); ARC South Africa maize / wheat / barley (CC BY-NC 4.0, on request).
