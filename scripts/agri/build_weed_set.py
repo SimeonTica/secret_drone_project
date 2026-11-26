@@ -62,7 +62,7 @@ if __name__ == "__main__":
             lab = s.label
             rows.append(dict(source=name, id=s.id, group=s.group, split=s.split, gsd_m=round(s.gsd_m, 4),
                              h=lab.shape[0], w=lab.shape[1], weed=round(float((lab == 1).mean()), 4),
-                             ignore=round(float((lab == W.IGNORE).mean()), 4), path=os.path.relpath(path, out)))
+                             ignore=round(float((lab == W.IGNORE).mean()), 4), path=os.path.relpath(path, out).replace(os.sep, "/")))
         print(name, sum(r["source"] == name for r in rows), "kept,", sum(r[0] == name for r in rejected), "rejected", flush=True)
     with open(os.path.join(out, "index.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))

@@ -37,7 +37,7 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)[:, None, None]
 
 def load(root, r):
     """RGB (3, H, W) float16, each band already divided by its own 99th percentile; label uint8."""
-    z = np.load(os.path.join(root, r["path"]))
+    z = np.load(os.path.join(root, r["path"].replace("\\", "/")))  # index.csv may come from Windows
     return np.nan_to_num(z["bands"][:3]), z["label"]
 
 

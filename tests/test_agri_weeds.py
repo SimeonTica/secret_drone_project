@@ -93,8 +93,9 @@ def test_train_weeds_pipeline_runs_end_to_end(tmp_path):
         bands[:3] = rng.uniform(0, 1, (3, h, w))
         label = (rng.uniform(size=(h, w)) < 0.05).astype(np.uint8)
         label[:5] = W.IGNORE
-        np.savez_compressed(tmp_path / f"{i}.npz", bands=bands, label=label)
-        rows.append(dict(source=src, split=split, gsd_m=0.01, path=f"{i}.npz"))
+        (tmp_path / "sub").mkdir(exist_ok=True)
+        np.savez_compressed(tmp_path / "sub" / f"{i}.npz", bands=bands, label=label)
+        rows.append(dict(source=src, split=split, gsd_m=0.01, path=f"sub\{i}.npz"))  # Windows-style path
     with open(tmp_path / "index.csv", "w", newline="") as f:
         wr = csv.DictWriter(f, fieldnames=list(rows[0]))
         wr.writeheader()
