@@ -118,3 +118,49 @@ def test_weed_crops_contain_the_weed(tmp_path):
     np.savez_compressed(tmp_path / "a.npz", bands=bands, label=label)
     ds = T.Crops(str(tmp_path), [dict(path="a.npz", gsd_m=0.01)], size=128, gsd_range=(0.01, 0.01), weed_crops=1.0)
     assert all((ds[0][1] == 1).any() for _ in range(20))
+
+
+def test_fewshot_runs_and_reports_precision_recall(tmp_path):
+    """Tiny fake site: 0 and 2 shots, 2 fine-tune steps on CPU; results carry IoU, precision, recall, per-weed scores."""
+    import argparse
+    import csv
+    import importlib.util
+    import json
+    import torch
+    T = _train_module()
+    rng = np.random.default_rng(0)
+    rows = []
+    for i, grp in enumerate(["A"] * 3 + ["B"] * 2):
+        bands = np.full((5, 96, 96), np.nan, np.float16)
+        bands[:3] = rng.uniform(0, 1, (3, 96, 96))
+        label = (rng.uniform(size=(96, 96)) < 0.05).astype(np.uint8)
+        np.savez_compressed(tmp_path / f"{i}.npz", bands=bands, label=label)
+        rows.append(dict(source="camelina", id=f"x/{i}", group=grp, split="test", gsd_m=0.01, path=f"{i}.npz"))
+    with open(tmp_path / "index.csv", "w", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=list(rows[0]))
+        wr.writeheader()
+        wr.writerows(rows)
+    torch.save({"model": T.UNet(pretrained=False).state_dict()}, tmp_path / "base.pth")
+    spec = importlib.util.spec_from_file_location("fewshot_weeds", "scripts/agri/fewshot_weeds.py")
+    F = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(F)
+    a = argparse.Namespace(ckpt=str(tmp_path / "base.pth"), data=str(tmp_path), out=str(tmp_path / "out"),
+                           train_group="A", test_group="B", shots="0,2", seeds=1, steps=2, batch=2, size=64,
+                           lr=1e-3, weed_weight=3.0, weed_crops=0.5, workers=0)
+    F.main(a)
+    res = json.load(open(tmp_path / "out" / "results.json"))
+    assert [r["shots"] for r in res] == [0, 2]
+    k = "model/camelina/1.6cm"
+    assert all(0 <= res[1][k + s] <= 1 for s in ("", "/precision", "/recall", "/weed_recall", "/weed_precision"))
+    assert "all_vegetation/camelina/1.6cm/recall" in res[0]
+
+
+def test_weed_counts_per_plant():
+    T = _train_module()
+    lab = np.zeros((20, 20), np.uint8)
+    lab[2:4, 2:4] = 1      # weed 1: found
+    lab[10:12, 10:12] = 1  # weed 2: missed
+    pred = np.zeros_like(lab)
+    pred[3, 3] = 1         # touches weed 1
+    pred[16:18, 2:4] = 1   # false spot
+    assert T.weed_counts(pred, lab).tolist() == [2, 1, 2, 1]

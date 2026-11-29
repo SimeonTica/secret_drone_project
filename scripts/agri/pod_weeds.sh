@@ -10,10 +10,13 @@
 #   scp -P <port> -r root@<ip>:/workspace/Drone_Secret_Project/outputs/weeds_unet outputs/
 #   ssh -p <port> root@<ip> touch /workspace/SYNCED_WEEDS
 # Keep the pod running: touch /workspace/KEEP_POD_RUNNING. Extra train_weeds.py flags: ARGS="--epochs 40".
+# Disease classifier: OUT=outputs/symptoms CMD="python scripts/agri/train_symptoms.py data/agri/symptom_dataset outputs/symptoms"
+# Other job: OUT=outputs/weeds_fewshot CMD="python scripts/agri/fewshot_weeds.py outputs/weeds_unet/epoch_000.pth data/agri/weed_set outputs/weeds_fewshot"
 set -u
 cd /workspace/Drone_Secret_Project
 export $(tr '\0' '\n' < /proc/1/environ | grep '^RUNPOD_' | xargs)  # SSH sessions lack the pod id / API key
-OUT=outputs/weeds_unet
+OUT=${OUT:-outputs/weeds_unet}
+CMD=${CMD:-python scripts/agri/train_weeds.py data/agri/weed_set $OUT ${ARGS:-}}
 WAIT_MIN=${WAIT_MIN:-60}
 mkdir -p "$OUT"
 LOG=$OUT/train.log
@@ -21,8 +24,8 @@ ulimit -n 65536 2>/dev/null || ulimit -n "$(ulimit -Hn)"  # DataLoader workers r
 say() { echo "[pod_weeds] $(date '+%F %T') $*" | tee -a "$LOG"; }
 
 export PIP_BREAK_SYSTEM_PACKAGES=1  # PEP 668 on RunPod images
-python -m pip install -q opencv-python-headless >> "$LOG" 2>&1 || say "warning: opencv install failed"
-python scripts/agri/train_weeds.py data/agri/weed_set "$OUT" ${ARGS:-} 2>&1 | tee -a "$OUT/stdout.log"
+python -m pip install -q opencv-python-headless timm >> "$LOG" 2>&1 || say "warning: opencv / timm install failed"
+$CMD 2>&1 | tee -a "$OUT/stdout.log"
 say "training exited with ${PIPESTATUS[0]}; waiting up to $WAIT_MIN min for /workspace/SYNCED_WEEDS"
 for _ in $(seq "$WAIT_MIN"); do [ -e /workspace/SYNCED_WEEDS ] && break; sleep 60; done
 

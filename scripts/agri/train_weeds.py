@@ -139,8 +139,18 @@ def iou(t):
     return float(tp / max(tp + fp + fn, 1))
 
 
+def weed_counts(pred, lab):
+    """Per weed plant (8-connected blob): [weeds, weeds touched by a prediction, predicted blobs, blobs touching a weed]."""
+    ok = lab != W.IGNORE
+    gt, p = (lab == 1) & ok, (pred == 1) & ok
+    ng, gl = cv2.connectedComponents(gt.astype(np.uint8), connectivity=8)
+    npb, pl = cv2.connectedComponents(p.astype(np.uint8), connectivity=8)
+    return np.array([ng - 1, len(np.unique(gl[p & gt])), npb - 1, len(np.unique(pl[p & gt]))])
+
+
 def evaluate(model, root, rows, dev, baseline=False):
-    """Pooled weed IoU per (source, gsd); 'score' = mean over all of them (val selection metric)."""
+    """Per (method, source, gsd), pooled: weed IoU, pixel precision / recall, per-weed recall / precision.
+    'score' = mean model IoU over all (source, gsd) (val selection metric)."""
     model.eval()
     tot = {}
     for r in rows:
@@ -154,9 +164,17 @@ def evaluate(model, root, rows, dev, baseline=False):
                 keys.append(("all_vegetation", r["source"], g))
                 preds.append(W.green(bgr))
             for k, p in zip(keys, preds):
-                tot[k] = tot.get(k, 0) + W.scores(p, lab)
-    res = {f"{m}/{s}/{g * 100:.1f}cm": round(iou(t), 4) for (m, s, g), t in sorted(tot.items())}
-    res["score"] = round(float(np.mean([iou(t) for (m, _, _), t in tot.items() if m == "model"])), 4)
+                tot[k] = tot.get(k, 0) + np.concatenate([W.scores(p, lab), weed_counts(p, lab)])
+    res = {}
+    for (m, s, g), t in sorted(tot.items()):
+        tp, fp, fn, n_w, w_hit, n_p, p_hit = (float(v) for v in t)
+        k = f"{m}/{s}/{g * 100:.1f}cm"
+        res[k] = round(iou(t[:3]), 4)
+        res[k + "/precision"] = round(tp / max(tp + fp, 1), 4)
+        res[k + "/recall"] = round(tp / max(tp + fn, 1), 4)
+        res[k + "/weed_recall"] = round(w_hit / max(n_w, 1), 4)
+        res[k + "/weed_precision"] = round(p_hit / max(n_p, 1), 4)
+    res["score"] = round(float(np.mean([iou(t[:3]) for (m, _, _), t in tot.items() if m == "model"])), 4)
     return res
 
 

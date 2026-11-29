@@ -19,6 +19,7 @@ Usage (from the repo root, in PowerShell):
   .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445 -Key $HOME\.ssh\id_rsa -SkipTiles   # code + weights only
   .\scripts\copy_to_pod.ps1 -PodHost <vultr ip> -Port 22 -Dest /root/Drone_Secret_Project           # Vultr (no /workspace)
   .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445 -Weeds   # weed segmenter: agri code + data/agri/weed_set (2.5 GB)
+  .\scripts\copy_to_pod.ps1 -PodHost 213.173.108.12 -Port 17445 -Symptoms   # disease classifier: agri code + data/agri/symptom_dataset (3.4 GB)
 
 Then on the pod:
   cd /workspace/Drone_Secret_Project
@@ -36,7 +37,8 @@ param(
     [switch]$SkipTiles,
     [switch]$NoOldCheckpoints,     # don't send the kios / all_gpu / v4 starting checkpoints (~475 MB)
     [int]$Streams = 6,
-    [switch]$Weeds                 # weed segmenter instead of the detector: agri code + data/agri/weed_set, no DEIM
+    [switch]$Weeds,                # weed segmenter instead of the detector: agri code + data/agri/weed_set, no DEIM
+    [switch]$Symptoms              # disease classifier: agri code + data/agri/symptom_dataset, no DEIM
 )
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -57,6 +59,12 @@ $tiles = @("data/tiles_all/train_all.json", "data/tiles_all/val.json",
 if ($Weeds) {
     $code = @("agri", "scripts", "README.md", ".gitignore")
     $tileDirs = @("data/agri/weed_set")   # index.csv + one .npz per sample
+    $tiles = $tileDirs
+    $NoOldCheckpoints = $true
+}
+if ($Symptoms) {
+    $code = @("agri", "scripts", "README.md", ".gitignore")
+    $tileDirs = @("data/agri/symptom_dataset")   # manifest.csv + classes.csv + jpg per photo
     $tiles = $tileDirs
     $NoOldCheckpoints = $true
 }

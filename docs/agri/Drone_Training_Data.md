@@ -84,7 +84,7 @@ Not checked yet:
 Not searched yet: the about 22 datasets in Caroppo et al. that are "available on request" (they can be asked for a commercial-use licence).
 
 ## Downloads and decisions (2026-11-25, updated 2026-11-26)
-Everything goes to `data/agri/drone_public/<name>/`. Free space went from 18 GB to 130 GB after the local rescue and solar PV data were deleted. All sets are CC BY 4.0 (checked at download time).
+Everything went to `data/agri/drone_public/<name>/`. **2026-11-26: all multispectral sets (roles T, U, V and `potato_stress_idaho`, 116 GB) were deleted locally; only the weed sources and the `maize_nlb_drone_us` labels remain. Re-download from the sources below if needed.** Free space went from 18 GB to 130 GB after the local rescue and solar PV data were deleted. All sets are CC BY 4.0 (checked at download time).
 
 **Role of each set** (see "Drone method" below): **W** = weed masks (test the row rule, train the dense-crop weed model), **T** = plot-level ground truth (test set for the index + anomaly method), **U** = unlabelled (false-alarm rate, normal range per stage, calibration and pipeline checks), **V** = vineyard pilot (test + demo).
 
@@ -145,7 +145,7 @@ Everything goes to `data/agri/drone_public/<name>/`. Free space went from 18 GB 
 
 **Disease search, round 4** (Zenodo 34 queries + web): still no public labelled Mavic 3M disease set.
 - Taken: `potato_stress_idaho` (Zenodo 23195679, CC BY 4.0, Sequoia G/R/RE/NIR on a drone at 3 m, 360 patches healthy / drought-stressed boxes, independent test split).
-- Label file only: `maize_nlb_drone_us` (maize northern leaf blight, 7,669 drone RGB images at ~6 m, 42,117 expert lesions, CC0 per the data note; images are one 55 GB archive at osf.io/p67rz). Useful only for low-altitude diagnosis flights.
+- Label file only: `maize_nlb_drone_us` (maize northern leaf blight, 7,669 drone RGB images at ~6 m, 42,117 expert lesions, CC0 per the data note; images are one 55 GB archive, `images_drone.tar.gz` at osf.io/vfawp (project p67rz; its API listing returns errors, the file link works and supports resume)). Useful only for low-altitude diagnosis flights.
 - Not taken: OPTIMA (ground smart cameras), potato late-blight sets (handheld / plot scores only), wheat rust hyperspectral (lab), yellow rust / Fusarium / Ethiopia rust (papers, no data), MuST-C and WeedMap (no disease labels).
 - Gaps: sunflower, rapeseed, wheat Septoria / Fusarium. Next route: ask the ~22 "on request" authors in Caroppo et al. for a commercial licence.
 
