@@ -1,0 +1,26 @@
+{
+  "findings": [
+    "<b>Analyst assessment:</b> the parcel is two centre-pivot irrigation circles (about <b>34 ha</b>) plus about <b>12.6 ha</b> of corners and edges that the pivots do not reach. The circles did very well (NDVI 0.85-0.90 in July, above nearby parcels). <b>The non-irrigated corners are the problem.</b>",
+    "In July the corners stayed at about NDVI 0.33 against 0.85-0.90 in the circles, and their leaf-water index (NDMI) was about <b>-0.05 against 0.40-0.47</b> under irrigation: <b>severe drought stress</b> (or very sparse crop). The same pattern was seen in 2023 (0.54 vs 0.86) and 2024 (0.60 vs 0.92), so about <b>27 % of the parcel underperforms every year</b>.",
+    "Inside the irrigated circle, one small spot (<b>A04, 0.3 ha</b>) lost chlorophyll from 23 June to 2 August while plant cover stayed normal: possible nitrogen shortage, a pivot nozzle problem or an early disease focus. This is the one spot worth a drone check."
+  ],
+  "known_text": "The north-east corner outside the pivot (<b>{area:.1f} ha</b>, {name} in Section {section}) is weak in every season ({years}): irrigation does not reach it.",
+  "alerts": {
+    "A01": {"priority": "Medium", "reading": "Patchy emergence at the western edge of the circle (first seen 31 May): typical of soil crusting, uneven sowing depth or the edge of the irrigated area getting less water. Small area; check it during the A04 drone visit."},
+    "A02": {"priority": "High", "reading": "Western area mostly outside the irrigation circle. The crop emerged but stalled from late June: NDVI 0.52 against 0.90 in the circle, leaf water (NDMI) about 0.00 against 0.44. Severe drought stress, not a spraying problem."},
+    "A03": {"priority": "Info", "reading": "East corner outside the pivot: green in April and bare by July (greenest on 29 April, the circles on 2 July), so this corner carried a winter crop or weeds, not the irrigated crop. Not a crop problem; part of the corner plan."},
+    "A04": {"priority": "High", "reading": "Inside the irrigated circle near its southern edge: chlorophyll (NDRE) low while plant cover is normal, on 12 images from 23 June to 2 August. Possible causes: nitrogen shortage, a blocked pivot nozzle or wheel-track damage, or an early disease focus. Drone close-ups and a pivot check will tell which."}
+  },
+  "actions": [
+    "Decide what to do with the ~12.6 ha the pivots do not reach: a corner arm or end gun, drip lines, a drought-tolerant crop (sunflower, sorghum) or a low-input plan. Today these corners get the same seed and fertiliser as the circles for little more than half the crop vigour.",
+    "Drone check of A04 (0.3 ha inside the circle) with close-up photos, and a walk along the pivot: nozzles, end gun and wheel tracks. An agronomist confirms the cause before any treatment.",
+    "Use the management-zone map (Section 7, <i>zones.geojson</i>) for variable-rate seeding and nitrogen: lower rates in the dry zones 1-2, full rates under the pivots.",
+    "For season 2026: start the watch at sowing so that emergence gaps and the first signs of water stress in the corners are seen within days."
+  ],
+  "steps": [
+    ["Plan the non-irrigated corners", "About 12.6 ha (27 %) lose vigour every season. Compare the cost of a corner system or drip with switching the corners to a drought-tolerant crop or a lower-input plan. We can map the exact corner area for the quote."],
+    ["Drone check of A04", "A DJI Mavic 3M maps the 0.3 ha spot in multispectral, then flies back at 3-5 m for close-up photos. Our classifier and a second AI model suggest the cause; a licensed agronomist confirms it. Check the pivot nozzles and wheel tracks over the same spot."],
+    ["Variable-rate inputs", "Use zones.geojson to set lower seed and nitrogen rates in zones 1-2 and full rates under the pivots."],
+    ["Watch from sowing", "For 2026, the satellite watch runs from sowing with an alert within 1-2 days of each clear image."]
+  ]
+}

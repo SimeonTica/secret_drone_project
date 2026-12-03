@@ -39,6 +39,14 @@ def cmd_fetch(a) -> None:
 
 
 def cmd_analyze(a) -> None:
+    results, nb, drops, (s0, s1), hy, p = analyse(a)
+    out = Path(a.out)
+    report.write_all(results, nb, out, (s0, s1), f"{hy[0]}-{hy[1]}" if hy else "", p.flight_buffer_m, drops)
+    print(f"report: {out / 'report.md'}")
+
+
+def analyse(a):
+    """Run the watch for a.fields over a.season; also used by field_report_pdf.py."""
     fields = load_fields(a.fields)
     p = Params()
     s0, s1 = (date.fromisoformat(x) for x in a.season.split(":"))
@@ -96,9 +104,7 @@ def cmd_analyze(a) -> None:
     for d in drops:
         print(f"whole-field drop: {d['field']} {d['day_before']} -> {d['day']} NDVI {d['change']:+.2f} "
               f"tests {', '.join(d['tests'])} (event {d['event']}, {d['event_fields']} fields)")
-    out = Path(a.out)
-    report.write_all(results, nb, out, (s0, s1), f"{hy[0]}-{hy[1]}" if hy else "", p.flight_buffer_m, drops)
-    print(f"report: {out / 'report.md'}")
+    return results, nb, drops, (s0, s1), hy, p
 
 
 def main() -> None:
