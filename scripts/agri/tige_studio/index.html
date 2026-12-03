@@ -21,8 +21,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 45% 40%,transparent 45%,rgba(6,12,22,.55)),linear-gradient(180deg,rgba(6,12,22,.45),transparent 18%,transparent 62%,rgba(6,12,22,.75))}
 /* top */
 .top{position:fixed;top:16px;left:16px;right:16px;display:flex;align-items:center;gap:12px;z-index:8}
-.brand{display:flex;align-items:center;gap:10px;padding:0 16px 0 12px;height:48px;text-decoration:none;color:#fff}
-.brand svg{height:22px;width:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:0 18px;height:48px;text-decoration:none;color:#fff}
+.brand svg{height:30px;width:auto;overflow:visible}
 .brand b,.uni{font-family:Unbounded,"Arial Black",sans-serif;font-weight:800;letter-spacing:.04em}
 .brand b{font-size:13px}
 .prod{display:flex;align-items:center;gap:10px;height:48px;padding:0 16px}
@@ -225,6 +225,16 @@ details.log pre{margin:10px 0 0;max-height:260px;overflow:auto;background:rgba(0
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <path id="a1" d="M84,220 L121,155.91 L121,38.12 L15.99,220 Z"/><path id="a2" d="M172,220 L240.01,220 L135,38.12 L135,155.91 Z"/>
+<path id="L1" d="M99.1 100C126.9 100 139.5 90 139.5 68C139.5 49 126.3 39 101.5 39H46.9C40.5 39 37.5 36.9 37.5 32.4C37.5 28.1 40.5 26 46.9 26H116.9L136.8 0H49.3C21.1 0 7.2 10.3 7.2 30.9C7.2 49.9 21.2 61 45.6 61H99.7C106.1 61 109.1 62.9 109.1 67.6C109.1 72 106.3 74 100 74H23.5L3.6 100Z"/>
+<path id="L2" d="M184.9 100V0H154V100Z"/>
+<path id="L3" d="M380.9 100 355.5 12.3C353.1 3.7 346.3 -1.6 337.8 -1.6C330.6 -1.6 324.8 1.9 321.1 8.8L289.1 68.2L257.2 8.8C253.4 1.9 247.7 -1.6 240.5 -1.6C231.8 -1.6 225.4 3.4 222.9 12.3L196.9 100H228.3L244.5 42L270 90.4C274.4 98.8 279.2 101.6 288.5 101.6C297.6 101.6 302.4 98.8 307 90.4L333 42L348.9 100Z"/>
+<path id="L4" d="M423 26H487.9L507.9 0H392.1V100H488.3L508.1 74H423V61H484.2L502.1 38.9H423Z"/>
+<path id="L5" d="M654.3 36.5C654.3 13.6 635.3 0 603.9 0H539L518.4 26H606.9C618.1 26 623.3 29.6 623.3 37.7C623.3 45.1 618.4 48.4 607 48.4H518.4V100H549.2V73.4H594.5L619.6 100H660.4L630.2 69.2C645.4 63.4 654.3 52 654.3 36.5Z"/>
+<path id="L6" d="M794.6 100V39H732.3L713.2 60.7H763.7V74H726C708.4 74 696.6 64.6 696.6 50.4C696.6 36.3 709.3 26 726 26H777.4L797.5 0H726C690.7 0 665.8 20.3 665.8 49C665.8 78.2 691.5 100 726 100Z"/>
+<path id="L7" d="M882.1 -1.6C832.4 -1.6 809.1 14.9 809.1 49.9C809.1 85.1 832.6 101.6 882.1 101.6C931.7 101.6 955.3 84.9 955.3 49.9C955.3 14.9 931.7 -1.6 882.1 -1.6ZM882.1 24.4C915.7 24.4 924.4 29.6 924.4 49.9C924.4 70.3 915.5 75.6 882.1 75.6C848.9 75.6 839.9 70.3 839.9 49.9C839.9 29.7 848.7 24.4 882.1 24.4Z"/>
+<g id="labs"><path d="M25.5 26 30.6 19.2H10.5V0H2.4V26Z"/><path d="M88 26 71.7 2.5C70.6 0.9 69 -0.4 66.6 -0.4C64.1 -0.4 62.5 0.9 61.4 2.5L44.7 26H54.1L66.5 8.6L73.8 19.2H62.6L57.8 26Z"/><path d="M129.9 26C137 26 140.5 23.6 140.5 18.5C140.5 16.1 139.4 14 137.4 12.7C139 11.5 140 9.6 140 7.2C140 2.6 136.3 0 129.8 0H112.6L107.1 6.8H130.2C131.6 6.8 132.4 7.3 132.4 8.4C132.4 9.5 131.6 10.1 130.2 10.1H107.1V26ZM130.2 15.8C131.7 15.8 132.5 16.4 132.5 17.6C132.5 18.7 131.7 19.2 130.2 19.2H115.2V15.8Z"/><path d="M183.4 26C190.6 26 193.9 23.4 193.9 17.7C193.9 12.7 190.5 10.1 184 10.1H169.8C168.2 10.1 167.4 9.6 167.4 8.4C167.4 7.3 168.2 6.8 169.8 6.8H188L193.2 0H170.5C163.1 0 159.5 2.7 159.5 8C159.5 13 163.2 15.9 169.5 15.9H183.6C185.2 15.9 186 16.4 186 17.6C186 18.7 185.3 19.2 183.6 19.2H163.7L158.6 26Z"/></g>
+<g id="mark"><use href="#a1"/><use href="#a2"/></g>
+<g id="lockup"><g transform="scale(1.0447) translate(-15.99,-38.12)"><use href="#mark"/></g><g transform="translate(294.4,13)"><use href="#L1"/><use href="#L2"/><use href="#L3"/><use href="#L4"/><use href="#L5"/><use href="#L6"/><use href="#L7"/><use href="#labs" transform="translate(381.28,138)"/><path d="M357.73,151 H3.59 M601.17,151 H955.31" stroke="currentColor" stroke-width="4" fill="none"/></g></g>
 <symbol id="ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="xx" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
@@ -235,7 +245,7 @@ details.log pre{margin:10px 0 0;max-height:260px;overflow:auto;background:rgba(0
 <div id="bg"></div><div class="vig"></div>
 
 <header class="top">
-  <a class="brand glass" href="#" aria-label="SIMERGO Labs"><svg viewBox="12 34 232 190" fill="currentColor" aria-hidden="true"><use href="#a1"/><use href="#a2"/></svg><b>SIMERGO</b></a>
+  <a class="brand glass" href="#" aria-label="SIMERGO Labs"><svg viewBox="0 0 1252 192" fill="currentColor" aria-hidden="true"><use href="#lockup"/></svg></a>
   <div class="prod glass"><b><i></i>TIGÉ</b><span>Report studio</span></div>
   <div class="sitesel">
     <button id="siteb" class="glass" aria-expanded="false" aria-haspopup="true"><span class="sd"><svg><use href="#leaf"/></svg></span><span><b id="pname">Choose a parcel</b><small id="pmeta">LPIS outline (GeoJSON)</small></span><svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button>
